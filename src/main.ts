@@ -14,7 +14,7 @@ const renderer = new T.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
 document.querySelector('#scene')!.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#343638');
-const pmrem=new T.PMREMGenerator(renderer);scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.22;
+const pmrem=new T.PMREMGenerator(renderer);const room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();scene.environmentIntensity=.22;
 // Broad studio strips create readable curved reflections instead of small,
 // overexposed point highlights. The dark room leaves contrast between strips.
 const glassStudio=new T.Scene();
@@ -27,7 +27,28 @@ function reflectionPanel(width:number,height:number,position:T.Vector3,color:num
 reflectionPanel(3,10,new T.Vector3(-5,5,2),0xffe5c6,2.2);
 reflectionPanel(1.3,8,new T.Vector3(6,3,-2),0xd4e6ff,1.5);
 reflectionPanel(7,1.5,new T.Vector3(0,6,-5),0xffffff,1.2);
+// Soft colored studio sources are baked once into the reflection map.
+const softCanvas=document.createElement('canvas');softCanvas.width=softCanvas.height=128;
+const softContext=softCanvas.getContext('2d')!;
+const softGradient=softContext.createRadialGradient(64,64,8,64,64,64);
+softGradient.addColorStop(0,'white');softGradient.addColorStop(.5,'white');softGradient.addColorStop(.8,'#777777');softGradient.addColorStop(1,'black');
+softContext.fillStyle=softGradient;softContext.fillRect(0,0,128,128);
+const softTexture=new T.CanvasTexture(softCanvas);softTexture.colorSpace=T.SRGBColorSpace;
+function softReflection(width:number,height:number,position:T.Vector3,color:number,intensity:number){
+ const panel=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({
+  map:softTexture,color:new T.Color(color).multiplyScalar(intensity),side:T.DoubleSide,
+  blending:T.AdditiveBlending,transparent:true,depthWrite:false,depthTest:false,
+ }));
+ panel.position.copy(position);panel.lookAt(0,0,0);glassStudio.add(panel);
+}
+// The camera looks down from +Z: horizontal glass reflects sources above -Z.
+// Saturated cores survive the glass's weak near-normal Fresnel reflection.
+softReflection(5,8,new T.Vector3(-3,8,-4),0xff268e,9);
+softReflection(5,8,new T.Vector3(7,8,-4),0x19cfff,8);
+softReflection(4,5,new T.Vector3(0,6,-7),0x9250ff,6);
 const glassEnvironment=pmrem.fromScene(glassStudio,.025).texture;
+softTexture.dispose();
+glassStudio.traverse(object=>{if(object instanceof T.Mesh){object.geometry.dispose();object.material.dispose();}});pmrem.dispose();
 
 const camera=new T.PerspectiveCamera(32,1,.1,100);camera.position.set(0,18,7);camera.lookAt(0,0,0);
 scene.add(new T.HemisphereLight(0xe4e7eb,0x292827,.3));
@@ -149,7 +170,7 @@ function capsuleHalf(upper:boolean){
  geometry.setAttribute('position',new T.Float32BufferAttribute(output,3));
  geometry.setAttribute('normal',new T.Float32BufferAttribute(normalOutput,3));
  source.dispose();whole.dispose();
- return geometry;
+ const indexed=mergeVertices(geometry,1e-6);geometry.dispose();return indexed;
 }
 const glassGeometry=capsuleHalf(true);
 const baseGeometry=capsuleHalf(false);
@@ -169,12 +190,14 @@ function colorfulBase(index:number){
   color.toArray(gradient,vertex*3);
  }
  geometry.setAttribute('color',new T.BufferAttribute(gradient,3));
- return geometry;
+ const indexed=mergeVertices(geometry,1e-6);geometry.dispose();return indexed;
 }
 
 
+const dotGeometry=new T.SphereGeometry(.022,12,8);
+let sharedGlass:T.MeshPhysicalMaterial|undefined;
 for(let i=0;i<5;i++){
- const g=new T.Group();const shell=new T.Mesh(glassGeometry,new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.035,transmission:1,thickness:.38,ior:1.52,dispersion:.025,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
+ const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass??=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.035,transmission:1,thickness:.38,ior:1.52,dispersion:.025,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
  base.castShadow=true;base.receiveShadow=true;g.add(base);targets.push(base);
  // A complete 18 × 18 matrix sits on the opaque base, beneath the glass.
@@ -182,7 +205,7 @@ for(let i=0;i<5;i++){
  const pattern=patterns[i].split('/');
  const litColor=new T.Color(colors[i]).lerp(new T.Color(0xffffff),.65);
  const unlitColor=new T.Color(colors[i]).multiplyScalar(.22);
- const dotGeometry=new T.SphereGeometry(.022,12,8);
+
  const litCount=(pattern.join('').split('1').length-1)*4;
  const litDots=new T.InstancedMesh(dotGeometry,new T.MeshStandardMaterial({
   color:litColor,emissive:litColor,emissiveIntensity:2.8,roughness:.6,
@@ -218,13 +241,14 @@ for(let i=0;i<5;i++){
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
-renderer.domElement.onpointerdown=e=>{point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointerdown=e=>{point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=point;function release(){drag=null;renderer.domElement.style.cursor='grab';}renderer.domElement.onpointerup=release;renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;window.addEventListener('blur',release);
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;const scale=Math.max(1,1.5/camera.aspect);camera.position.set(0,18*scale,7*scale);composer.setSize(innerWidth,innerHeight);camera.lookAt(0,0,0);camera.updateProjectionMatrix();asciiFloor.resize(camera);}window.addEventListener('resize',resize);resize();
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;const scale=Math.max(1,1.5/camera.aspect);camera.position.set(0,18*scale,7*scale);composer.setSize(innerWidth,innerHeight);camera.lookAt(0,0,0);camera.updateProjectionMatrix();asciiFloor.resize(camera);}window.addEventListener('resize',()=>{resize();renderer.shadowMap.needsUpdate=true;wake();});resize();
 // Emit at actual floor contacts; settled cubes stop feeding the wave field.
 // Sample pre-solver point velocity, including angular motion, so a tipping
 // edge can strike while the opposite edge remains in contact.
 const beforeStep=new Map<number,{center:T.Vector3,linear:T.Vector3,angular:T.Vector3}>();
+for(const {body} of items)beforeStep.set(body.handle,{center:new T.Vector3(),linear:new T.Vector3(),angular:new T.Vector3()});
 function updateFloorContacts(){
  for(const [source,{body}] of items.entries()){
   const state=beforeStep.get(body.handle);if(!state||body.isSleeping())continue;
@@ -252,4 +276,55 @@ function updateFloorContacts(){
   });
  }
 }
-let last=performance.now(),acc=0;renderer.setAnimationLoop(now=>{asciiFloor.update((now-last)/1000);acc+=Math.min((now-last)/1000,.05);last=now;while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items)beforeStep.set(body.handle,{center:new T.Vector3().copy(body.worldCom()),linear:new T.Vector3().copy(body.linvel()),angular:new T.Vector3().copy(body.angvel())});world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}composer.render();});
+
+// No recurring callbacks once the bodies and their wave tails have settled.
+let last=0,acc=0,waveElapsed=0,frame:number|null=null,painted=0,nextPaint=0;
+// These optional hints are conservative proxies, not a reliable GPU classification.
+const device=navigator as Navigator & {deviceMemory?:number,connection?:{saveData?:boolean}};
+const lowPower=device.connection?.saveData===true
+ || (device.hardwareConcurrency>0&&device.hardwareConcurrency<=4)
+ || (device.deviceMemory!==undefined&&device.deviceMemory<=4);
+let fps=lowPower?15:24,windowStart=0,badWindows=0,warmUntil=0;
+const intervals:number[]=[];
+const override=location.hostname==='localhost'||location.hostname==='127.0.0.1' ? new URLSearchParams(location.search).get('fps') : null;
+if(override==='24'||override==='15')fps=Number(override);
+renderer.shadowMap.autoUpdate=false;
+renderer.shadowMap.needsUpdate=true;
+function wake(){
+ if(document.hidden||frame!==null)return;
+ last=performance.now();waveElapsed=0;painted=0;nextPaint=0;windowStart=last;warmUntil=last+1000;intervals.length=0;
+ frame=requestAnimationFrame(tick);
+}
+function tick(now:number){
+ frame=null;
+ if(document.hidden)return;
+ const dt=Math.min((now-last)/1000,.1);last=now;acc=Math.min(acc+dt,.1);waveElapsed=Math.min(waveElapsed+dt,.1);
+ if(painted&&now<nextPaint-1){frame=requestAnimationFrame(tick);return;}
+ const moving=!!drag||items.some(i=>!i.body.isSleeping());
+ asciiFloor.update(waveElapsed);waveElapsed=0;
+ if(moving){
+while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items){const state=beforeStep.get(body.handle)!;state.center.copy(body.worldCom());state.linear.copy(body.linvel());state.angular.copy(body.angvel());}world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}
+ renderer.shadowMap.needsUpdate=true;
+ }else acc=0;
+ composer.render();
+ if(fps===24&&painted&&now>warmUntil){
+  intervals.push(now-painted);
+  if(now-windowStart>=1000){
+   intervals.sort((a,b)=>a-b);
+   badWindows=intervals[Math.floor((intervals.length-1)*.95)] >60?badWindows+1:0;
+   if(badWindows>=2&&override!=='24')fps=15;
+   intervals.length=0;windowStart=now;
+  }
+ }
+ nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
+ if(nextPaint<=now)nextPaint=now+1000/fps;
+ painted=now;
+ if(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())frame=requestAnimationFrame(tick);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
+ else wake();
+});
+renderer.domElement.addEventListener('webglcontextlost',()=>{if(frame!==null)cancelAnimationFrame(frame);frame=null;});
+renderer.domElement.addEventListener('webglcontextrestored',()=>{renderer.shadowMap.needsUpdate=true;wake();});
+wake();

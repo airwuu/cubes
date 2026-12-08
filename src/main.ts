@@ -174,15 +174,21 @@ function capsuleHalf(upper:boolean){
 }
 const glassGeometry=capsuleHalf(true);
 const baseGeometry=capsuleHalf(false);
-// Bake each two-color gradient in local space so it follows the capsule.
+// Keep the gradient on the upward cap beneath the glass; the exterior is graphite.
 function colorfulBase(index:number){
  const geometry=baseGeometry.clone();
  const positions=geometry.attributes.position;
+ const normals=geometry.attributes.normal;
+ const graphite=new T.Color(0x000000);
  const gradient=new Float32Array(positions.count*3);
  const start=new T.Color(baseGradients[index][0]);
  const end=new T.Color(baseGradients[index][1]);
  const color=new T.Color();
  for(let vertex=0;vertex<positions.count;vertex++){
+  // The sliced cap has separate upward normals, including at the seam.
+  // Its rim must stay colored without bleeding onto the exterior side vertices.
+  const underGlass=Math.abs(positions.getY(vertex))<1e-6&&normals.getY(vertex)>.9999;
+  if(!underGlass){graphite.toArray(gradient,vertex*3);continue;}
   const height=T.MathUtils.clamp((positions.getY(vertex)+.39)/.39,0,1);
   const diagonal=T.MathUtils.clamp(.5+(positions.getX(vertex)-positions.getZ(vertex))/2.5,0,1);
   color.copy(start).lerp(end,T.MathUtils.smoothstep(diagonal,0,1));

@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import R from '@dimforge/rapier3d-compat';
 import './style.css';
+import { createAsciiFloor } from './ascii-floor';
 import { cubeDrops } from './drop-config';
 await R.init();
 const renderer = new T.WebGLRenderer({antialias:true});
@@ -48,7 +49,7 @@ const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
 composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.22,.12,2));
 composer.addPass(new OutputPass());
-const world=new R.World({x:0,y:-9.81,z:0});world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
+const world=new R.World({x:0,y:-9.81,z:0});const groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
 for(const [x,z,hx,hz] of [[-6,0,.2,6],[6,0,.2,6],[0,-4,6,.2],[0,4,6,.2]])world.createCollider(R.ColliderDesc.cuboid(hx,4,hz).setTranslation(x,2,z));
 const baseGradients=[
  [0xff753f,0xc51d7b], // coral → magenta
@@ -58,6 +59,7 @@ const baseGradients=[
  [0xf4bb32,0xe54b24], // amber → orange
 ];
 const colors=[0xf88456,0x8fc5ff,0xa7e9c0,0xd1b2ff,0xf2da7c,0xaaaaaf,0xff9da7,0x83d9d0];
+const asciiFloor=createAsciiFloor(floor.material,colors.slice(0,5));
 // Lowercase 5 × 7 dot-matrix letters, in reading order.
 const patterns=[
  '00000/00000/01110/00001/01111/10001/01111',
@@ -218,5 +220,36 @@ const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vect
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
 renderer.domElement.onpointerdown=e=>{point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=point;function release(){drag=null;renderer.domElement.style.cursor='grab';}renderer.domElement.onpointerup=release;renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;window.addEventListener('blur',release);
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;const scale=Math.max(1,1.5/camera.aspect);camera.position.set(0,18*scale,7*scale);composer.setSize(innerWidth,innerHeight);camera.lookAt(0,0,0);camera.updateProjectionMatrix();}window.addEventListener('resize',resize);resize();
-let last=performance.now(),acc=0;renderer.setAnimationLoop(now=>{acc+=Math.min((now-last)/1000,.05);last=now;while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}world.step();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}composer.render();});
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;const scale=Math.max(1,1.5/camera.aspect);camera.position.set(0,18*scale,7*scale);composer.setSize(innerWidth,innerHeight);camera.lookAt(0,0,0);camera.updateProjectionMatrix();asciiFloor.resize(camera);}window.addEventListener('resize',resize);resize();
+// Emit at actual floor contacts; settled cubes stop feeding the wave field.
+// Sample pre-solver point velocity, including angular motion, so a tipping
+// edge can strike while the opposite edge remains in contact.
+const beforeStep=new Map<number,{center:T.Vector3,linear:T.Vector3,angular:T.Vector3}>();
+function updateFloorContacts(){
+ for(const [source,{body}] of items.entries()){
+  const state=beforeStep.get(body.handle);if(!state||body.isSleeping())continue;
+  world.contactPair(groundCollider,body.collider(0),manifold=>{
+   const points:{p:T.Vector3,strength:number}[]=[];
+   for(let j=0;j<manifold.numSolverContacts();j++){
+    if(manifold.solverContactDist(j)>.005)continue;
+    const p=new T.Vector3().copy(manifold.solverContactPoint(j));
+    const v=state.angular.clone().cross(p.clone().sub(state.center)).add(state.linear);
+    const closing=Math.max(0,-v.y-.25);
+    const slip=Math.max(0,Math.hypot(v.x,v.z)-.18);
+    points.push({p,strength:Math.min(1.5,closing*.18+slip*.008)});
+   }
+   // Distribute excitation over the contact patch rather than the body center.
+   // Edge manifolds form line sources; face manifolds form a filled patch.
+   if(points.length===1)asciiFloor.disturb(source,points[0].p.x,points[0].p.z,points[0].strength);
+   for(let a=0;a<points.length;a++)for(let b=a+1;b<points.length;b++){
+    const first=points[a],last=points[b],steps=Math.max(1,Math.ceil(first.p.distanceTo(last.p)/.11));
+    for(let n=0;n<=steps;n++){
+     const t=n/steps,p=first.p.clone().lerp(last.p,t);
+     const strength=T.MathUtils.lerp(first.strength,last.strength,t)/Math.max(1,points.length-1);
+     if(strength>0)asciiFloor.disturb(source,p.x,p.z,strength);
+    }
+   }
+  });
+ }
+}
+let last=performance.now(),acc=0;renderer.setAnimationLoop(now=>{asciiFloor.update((now-last)/1000);acc+=Math.min((now-last)/1000,.05);last=now;while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items)beforeStep.set(body.handle,{center:new T.Vector3().copy(body.worldCom()),linear:new T.Vector3().copy(body.linvel()),angular:new T.Vector3().copy(body.angvel())});world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}composer.render();});

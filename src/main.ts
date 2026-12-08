@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import R from '@dimforge/rapier3d-compat';
 import './style.css';
+import { cubeDrops } from './drop-config';
 await R.init();
 const renderer = new T.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
@@ -200,8 +201,18 @@ for(let i=0;i<5;i++){
   }
  }
  g.add(litDots,unlitDots);
- const x=(i-2)*2.05,z=0;
- const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,.7+i*.08,z).setLinearDamping(.8).setAngularDamping(1.8));body.setRotation(new T.Quaternion().setFromEuler(new T.Euler(.05,((i*7)%5-2)*.035,.04)),true);world.createCollider(R.ColliderDesc.roundCuboid(.645,.132,.645,.18).setTranslation(0,-.078,0).setFriction(.8).setRestitution(.18).setDensity(1),body);shell.userData.item={body,mesh:g};base.userData.item=shell.userData.item;scene.add(g);items.push({mesh:g,body});
+ const drop=cubeDrops[i];
+ const body=world.createRigidBody(
+  R.RigidBodyDesc.dynamic()
+   .setTranslation(...drop.position)
+   .setLinvel(...drop.velocity)
+   .setCcdEnabled(true)
+   .setLinearDamping(.8)
+   .setAngularDamping(1.8)
+ );
+ const [rx,ry,rz]=drop.rotationDegrees.map(T.MathUtils.degToRad);
+ body.setRotation(new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),true);
+ world.createCollider(R.ColliderDesc.roundCuboid(.645,.132,.645,.18).setTranslation(0,-.078,0).setFriction(.8).setRestitution(.18).setDensity(1),body);shell.userData.item={body,mesh:g};base.userData.item=shell.userData.item;scene.add(g);items.push({mesh:g,body});
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}

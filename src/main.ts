@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -66,26 +66,86 @@ const patterns=[
  '00000/00000/10001/10001/10001/10011/01101',
 ];
 const items:{mesh:T.Group,body:R.RigidBody}[]=[];const targets:T.Object3D[]=[];
-// Split the original rounded silhouette at its local midpoint. Each half is
-// capped by flattening its opposite face, so the colored base stays solid when turned.
+// A superellipse gives continuously curved sides instead of a rounded rectangle.
 function capsuleHalf(upper:boolean){
- const geometry=new RoundedBoxGeometry(1.65,.78,1.65,8,.28);
- const positions=geometry.attributes.position;
- for(let i=0;i<positions.count;i++){
-  const y=positions.getY(i);
-  positions.setY(i,upper?Math.max(0,y)*.6:Math.min(0,y));
+ const outline=new T.Shape();
+ const exponent=3.4;
+ const radius=.605;
+ const segments=128;
+ for(let i=0;i<=segments;i++){
+  const angle=i/segments*Math.PI*2;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const x=radius*Math.sign(c)*Math.pow(Math.abs(c),2/exponent);
+  const z=radius*Math.sign(s)*Math.pow(Math.abs(s),2/exponent);
+  if(i===0)outline.moveTo(x,z);else outline.lineTo(x,z);
  }
- positions.needsUpdate=true;
- // Preserve the rounded surface normals; only the flattened cap needs a new normal.
- const normals=geometry.attributes.normal;
- for(let i=0;i<positions.count;i++){
-  if(positions.getY(i)===0)normals.setXYZ(i,0,upper?-1:1,0);
-  else if(upper){
-   const normal=new T.Vector3(normals.getX(i),normals.getY(i)/.6,normals.getZ(i)).normalize();
-   normals.setXYZ(i,normal.x,normal.y,normal.z);
+ outline.closePath();
+ const height=.624;
+ const bevel=.22;
+ const raw=new T.ExtrudeGeometry(outline,{
+  depth:height-2*bevel,bevelEnabled:true,bevelThickness:bevel,
+  bevelSize:.22,bevelSegments:20,steps:1,curveSegments:128,
+ });
+ // Let the upper curve span almost the full glass height. Keep the bottom
+ // bevel shallower, and preserve the overall height and flush material seam.
+ const depth=height-2*bevel;
+ const vertices=raw.attributes.position;
+ for(let i=0;i<vertices.count;i++){
+  const z=vertices.getZ(i);
+  const y=z<0
+   ? -.30+z*(.09/bevel)
+   : z>depth
+    ? .014+(z-depth)
+    : -.30+(z/depth)*.314;
+  vertices.setZ(i,y);
+ }
+ raw.rotateX(-Math.PI/2);
+ // Weld shared positions before averaging normals for smooth glass reflections.
+ raw.deleteAttribute('normal');
+ raw.deleteAttribute('uv');
+ const whole=mergeVertices(raw);
+ whole.computeVertexNormals();
+ raw.dispose();
+ // Slice one complete rounded solid at the material boundary. No bevel at the join.
+ const source=whole.toNonIndexed();
+ const positions=source.attributes.position,normals=source.attributes.normal;
+ const output:number[]=[],normalOutput:number[]=[];
+ const rim:T.Vector3[]=[];
+ type Vertex={p:T.Vector3,n:T.Vector3};
+ function emit(a:Vertex,b:Vertex,c:Vertex){
+  for(const v of [a,b,c]){output.push(v.p.x,v.p.y,v.p.z);normalOutput.push(v.n.x,v.n.y,v.n.z);}
+ }
+ for(let i=0;i<positions.count;i+=3){
+  const polygon:Vertex[]=[];
+  for(let j=0;j<3;j++)polygon.push({
+   p:new T.Vector3().fromBufferAttribute(positions,i+j),
+   n:new T.Vector3().fromBufferAttribute(normals,i+j),
+  });
+  const clipped:Vertex[]=[];
+  for(let j=0;j<3;j++){
+   const a=polygon[j],b=polygon[(j+1)%3];
+   const insideA=upper?a.p.y>=0:a.p.y<=0;
+   const insideB=upper?b.p.y>=0:b.p.y<=0;
+   if(insideA)clipped.push(a);
+   if(insideA!==insideB){
+    const t=-a.p.y/(b.p.y-a.p.y);
+    const p=a.p.clone().lerp(b.p,t);p.y=0;
+    clipped.push({p,n:a.n.clone().lerp(b.n,t).normalize()});rim.push(p);
+   }
   }
+  for(let j=1;j<clipped.length-1;j++)emit(clipped[0],clipped[j],clipped[j+1]);
  }
- normals.needsUpdate=true;
+ const unique=[...new Map(rim.map(p=>[p.x.toFixed(6)+','+p.z.toFixed(6),p])).values()];
+ unique.sort((a,b)=>Math.atan2(a.z,a.x)-Math.atan2(b.z,b.x));
+ const n=new T.Vector3(0,upper?-1:1,0),center={p:new T.Vector3(),n};
+ for(let i=0;i<unique.length;i++){
+  const a={p:unique[i],n},b={p:unique[(i+1)%unique.length],n};
+  if(upper)emit(center,a,b);else emit(center,b,a);
+ }
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute(output,3));
+ geometry.setAttribute('normal',new T.Float32BufferAttribute(normalOutput,3));
+ source.dispose();whole.dispose();
  return geometry;
 }
 const glassGeometry=capsuleHalf(true);

@@ -264,9 +264,9 @@ function updateFloorContacts(){
     if(manifold.solverContactDist(j)>.005)continue;
     const p=new T.Vector3().copy(manifold.solverContactPoint(j));
     const v=state.angular.clone().cross(p.clone().sub(state.center)).add(state.linear);
-    const closing=Math.max(0,-v.y-.25);
-    const slip=Math.max(0,Math.hypot(v.x,v.z)-.18);
-    points.push({p,strength:Math.min(1.5,closing*.18+slip*.008)});
+    const closing=Math.max(0,-v.y-.08);
+    const slip=Math.max(0,Math.hypot(v.x,v.z)-.06);
+    points.push({p,strength:Math.min(1.5,closing*.30+slip*.015)});
    }
    // Distribute excitation over the contact patch rather than the body center.
    // Edge manifolds form line sources; face manifolds form a filled patch.

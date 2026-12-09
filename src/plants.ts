@@ -67,21 +67,21 @@ export function createPlants(){
  leafGeometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  leafGeometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
  leafGeometry.setIndex(indices);leafGeometry.computeVertexNormals();
- // Broad oval blades with a shallow cup for the branching jade plant.
- const ovalGeometry=leafGeometry.clone();
- const ovalPositions=ovalGeometry.attributes.position;
+ // Broad pointed blades with a shallow cup and a gently drooping tip.
+ const houseGeometry=leafGeometry.clone();
+ const housePositions=houseGeometry.attributes.position;
  for(let row=0;row<=segments;row++){
   const t=row/segments;
-  const width=.36*Math.sqrt(Math.max(0,1-(2*t-1)**2));
+  const profile=Math.pow(Math.sin(Math.PI*t),.8);
   for(let col=0;col<=columns;col++){
    const across=col/columns*2-1;
-   ovalPositions.setXYZ(row*(columns+1)+col,across*width,
-    .12*Math.sin(Math.PI*t)*(1-across*across)+.09*t,.85*t);
+   housePositions.setXYZ(row*(columns+1)+col,
+    across*.38*profile,
+    .19*Math.sin(Math.PI*t)-.24*t*t+.06*profile*(1-across*across),
+    1.12*t);
   }
  }
- ovalGeometry.computeVertexNormals();
- const jadeMaterial=greens[1].clone();jadeMaterial.color.setHex(0x628b61);
- jadeMaterial.roughness=.48;jadeMaterial.bumpScale=.012;
+ houseGeometry.computeVertexNormals();
  const potGeometry=new T.CylinderGeometry(.43,.31,.62,32,1,true);
  const rimGeometry=new T.TorusGeometry(.425,.045,8,32);
  const soilGeometry=new T.CylinderGeometry(.39,.39,.035,32);
@@ -93,7 +93,7 @@ export function createPlants(){
  }
  const specs=[
   {x:-7,z:-3.6,kind:'broadleaf',scale:1.7,leaves:9,breadth:1.35,rotation:.4,material:clay},
-  {x:7.1,z:-3.4,kind:'jade',scale:1.42,leaves:30,breadth:1,rotation:1.8,material:stone},
+  {x:7.1,z:-3.4,kind:'houseplant',scale:1.42,leaves:30,breadth:1,rotation:1.8,material:stone},
   {x:-7.4,z:3.6,kind:'fern',scale:1.18,leaves:9,breadth:1.1,rotation:2.7,material:stone},
   {x:7,z:3.8,kind:'rosette',scale:1.62,leaves:36,breadth:1.4,rotation:.9,material:clay},
  ];
@@ -103,22 +103,22 @@ export function createPlants(){
   const rim=new T.Mesh(rimGeometry,spec.material);rim.rotation.x=Math.PI/2;rim.position.y=.61;
   const dirt=new T.Mesh(soilGeometry,soil);dirt.position.y=.565;
   plant.add(pot,rim,dirt);
-  if(spec.kind==='jade'){
-   // Five gently splayed branches carry pairs of rounded, outward-facing leaves.
-   for(let branch=0;branch<5;branch++){
-    const angle=branch*2.39996;
-    const spread=.48+(branch%2)*.16;
-    const height=1.55+(branch%3)*.2;
-    const curve=addStem(plant,[new T.Vector3(0,.56,0),
-     new T.Vector3(Math.sin(angle)*spread*.5,height*.7,Math.cos(angle)*spread*.5),
-     new T.Vector3(Math.sin(angle)*spread,height,Math.cos(angle)*spread)],.025);
-    for(let tier=0;tier<3;tier++)for(const side of [-1,1]){
-     const leaf=new T.Mesh(ovalGeometry,jadeMaterial);
-     leaf.position.copy(curve.getPoint(.38+tier*.28));
-     leaf.rotation.set(-.12+tier*.08,angle+side*(.85+tier*.15),side*.12,'YXZ');
-     const size=1.05-tier*.16+(branch%2)*.08;
-     leaf.scale.setScalar(size);plant.add(leaf);
-    }
+  if(spec.kind==='houseplant'){
+   // Staggered petioles leave breathing room around a soft asymmetric canopy.
+   for(let i=0;i<11;i++){
+    const angle=i*2.39996;
+    const tier=Math.floor(i/4);
+    const radius=.28+(i%3)*.09;
+    const height=1.05+tier*.36+(i%2)*.09;
+    const base=new T.Vector3(Math.sin(angle)*.055,.56,Math.cos(angle)*.055);
+    const tip=new T.Vector3(Math.sin(angle)*radius,height,Math.cos(angle)*radius);
+    addStem(plant,[base,new T.Vector3(tip.x*.35,height*.78,tip.z*.35),tip],.018);
+    const leaf=new T.Mesh(houseGeometry,greens[i%greens.length]);
+    leaf.position.copy(tip);
+    leaf.rotation.set(.08-tier*.17,angle,Math.sin(i*1.7)*.12,'YXZ');
+    const size=1.02-tier*.13+(i%3)*.055;
+    leaf.scale.set(size,size,size);
+    plant.add(leaf);
    }
   }else if(spec.kind==='fern'){
    // Paired leaflets follow nine arching fronds, leaving a feathery silhouette.

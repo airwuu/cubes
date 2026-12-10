@@ -1,7 +1,7 @@
 type SearchPost = {url:string;title:string;description:string;tags:string;text:string};
 let index: Promise<SearchPost[]> | undefined;
-export function initializePostControls(scroller: HTMLElement, signal: AbortSignal) {
- const workspace = scroller.closest<HTMLElement>('.post-workspace'); if (!workspace) return;
+export function initializeReaderControls(scroller: HTMLElement, signal: AbortSignal) {
+ const workspace = scroller.closest<HTMLElement>('.glass-workspace'); if (!workspace) return;
  const controls = workspace.querySelector<HTMLElement>('.glass-controls')!;
  const expand = controls.querySelector<HTMLButtonElement>('.glass-expand')!;
  const actions = controls.querySelector<HTMLElement>('.glass-actions')!;
@@ -24,6 +24,16 @@ export function initializePostControls(scroller: HTMLElement, signal: AbortSigna
  },{signal,passive:true});
  controls.querySelector('.glass-theme')!.addEventListener('click',()=>workspace.querySelector<HTMLButtonElement>('.theme-toggle')!.click(),{signal});
  controls.querySelector('.glass-top')!.addEventListener('click',()=>scroller.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),{signal});
+ function highlight(element: HTMLElement, text: string, terms: string[]) {
+  const lower=text.toLowerCase();let cursor=0;
+  while(cursor<text.length) {
+   let start=text.length,end=text.length;
+   for(const term of terms){const at=lower.indexOf(term,cursor);if(at>=0&&(at<start||(at===start&&at+term.length>end))){start=at;end=at+term.length;}}
+   element.append(document.createTextNode(text.slice(cursor,start)));
+   if(start===text.length)break;
+   const mark=document.createElement('mark');mark.textContent=text.slice(start,end);element.append(mark);cursor=end;
+  }
+ }
  function render() {
   if(!posts)return;
   const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -31,9 +41,12 @@ export function initializePostControls(scroller: HTMLElement, signal: AbortSigna
   results.replaceChildren();status.textContent=terms.length?`${matches.length} ${matches.length===1?'post':'posts'} found`:'Recent posts';
   for(const {post} of matches.slice(0,terms.length?matches.length:6)) {
    const li=document.createElement('li'),a=document.createElement('a'),title=document.createElement('strong'),excerpt=document.createElement('p');
-   a.href=post.url;title.textContent=post.title;
-   const at=terms.length?post.text.toLowerCase().indexOf(terms[0]):-1;
-   excerpt.textContent=at>=0?`${at>60?'…':''}${post.text.slice(Math.max(0,at-60),at+160)}…`:post.description;
+   a.href=post.url;highlight(title,post.title,terms);
+   const bodyMatches=terms.map(term=>post.text.toLowerCase().indexOf(term)).filter(at=>at>=0);
+   const at=bodyMatches.length?Math.min(...bodyMatches):-1;
+   const snippet=at>=0?`${at>60?'…':''}${post.text.slice(Math.max(0,at-60),at+160)}…`:post.description;
+   highlight(excerpt,snippet,terms);
+   if(terms.some(term=>post.tags.toLowerCase().includes(term))){const tags=document.createElement('p');tags.className='search-result-tags';highlight(tags,post.tags,terms);a.append(tags);}
    a.append(title,excerpt);li.append(a);results.append(li);
   }
  }
@@ -42,13 +55,21 @@ export function initializePostControls(scroller: HTMLElement, signal: AbortSigna
   try {index ??= fetch('/search.json').then(r=>{if(!r.ok)throw Error('Search unavailable');return r.json();}).catch(e=>{index=undefined;throw e;});posts=await index;if(!signal.aborted)render();}
   catch {if(!signal.aborted){status.textContent='Search could not load. Please try again.';retry.hidden=false;}}
  }
- const screen=workspace.closest<HTMLElement>('.tablet-screen')!;
- const background=()=>[...screen.querySelectorAll<HTMLElement>('.journal-sidebar,.sidebar-backdrop,.tablet-status-bar,.tablet-home-bar'),...workspace.children].filter((el):el is HTMLElement=>el instanceof HTMLElement && el!==dialog);
- const inertStates=new Map<HTMLElement,boolean>();
- function close(){dialog.hidden=true;for(const [el,state] of inertStates)el.inert=state;inertStates.clear();searchButton.focus();}
- searchButton.addEventListener('click',()=>{expanded(true);dialog.hidden=false;for(const el of background()){inertStates.set(el,el.inert);el.inert=true;}input.focus();void load();},{signal});
- dialog.querySelector('.search-close')!.addEventListener('click',close,{signal});
+ function close(restoreFocus = true) {
+  dialog.hidden = true;
+  if (restoreFocus) searchButton.focus();
+  else if (dialog.contains(document.activeElement)) scroller.focus({preventScroll:true});
+ }
+ searchButton.addEventListener('click',()=>{expanded(true);dialog.hidden=false;input.focus();void load();},{signal});
+ dialog.querySelector('.search-close')!.addEventListener('click',()=>close(),{signal});
  retry.addEventListener('click',()=>void load(),{signal});input.addEventListener('input',render,{signal});
- dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}if(e.key==='Tab'){const items=[...dialog.querySelectorAll<HTMLElement>('button:not([hidden]),input,a')];const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}},{signal});
- signal.addEventListener('abort',()=>{for(const [el,state] of inertStates)el.inert=state;},{once:true});
+ document.addEventListener('click',event=>{
+  if(dialog.hidden)return;
+  const path=event.composedPath();
+  if(path.includes(dialog)||path.some(node=>node instanceof Element && node.matches('.glass-controls,.sidebar-toggle,.theme-toggle')))return;
+  close(false);
+ },{signal});
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!dialog.hidden){event.preventDefault();event.stopImmediatePropagation();close();}
+ },{signal,capture:true});
 }

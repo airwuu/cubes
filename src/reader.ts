@@ -1,4 +1,4 @@
-import { initializePostControls } from './post-controls';
+import { initializeReaderControls } from './post-controls';
 import type { SceneView } from './main';
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
 
@@ -49,7 +49,7 @@ function initializeReader(){
  const themeButton=document.querySelector<HTMLButtonElement>('.theme-toggle');
  const applyTheme=()=>{let theme='dark';try{theme=localStorage.getItem('journal-theme')==='light'?'light':'dark';}catch{} document.documentElement.dataset.theme=theme;themeButton?.setAttribute('aria-pressed',String(theme==='dark'));document.querySelector('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));};
  applyTheme();
- initializePostControls(scroller, signal);
+ initializeReaderControls(scroller, signal);
  themeButton?.addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('journal-theme',theme);}catch{}document.documentElement.dataset.theme=theme;themeButton.setAttribute('aria-pressed',String(theme==='dark'));document.querySelector('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));},{signal});
  scroller.querySelector('.back-top')?.addEventListener('click',()=>scroller.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),{signal});
  const updateClock=()=>{
@@ -71,7 +71,7 @@ function initializeReader(){
   const wide=screen.clientWidth>=900;
   const visible=wide?!collapsed:screen.classList.contains('drawer-open');
   screen.classList.toggle('sidebar-closed',!visible);sidebar.inert=!visible;for(const button of toggles){button.setAttribute('aria-expanded',String(visible));button.setAttribute('aria-label',wide?(visible?'Collapse sidebar':'Expand sidebar'):(visible?'Close navigation':'Open navigation'));}
-  const destination=document.querySelector(visible&&wide||document.querySelector('.post-workspace')?'.sidebar-contents':'.compact-contents');
+  const destination=document.querySelector(visible&&wide||document.querySelector('.glass-workspace')?'.sidebar-contents':'.compact-contents');
   if(toc&&destination&&toc.parentElement!==destination){destination.append(toc);toc.open=visible&&wide;}
  };
  const toggleSidebar=()=>{if(screen.clientWidth>=900){collapsed=!collapsed;try{localStorage.setItem('journal-sidebar',collapsed?'closed':'open');}catch{}}else screen.classList.toggle('drawer-open');layout();if(screen.classList.contains('drawer-open'))sidebar.querySelector<HTMLElement>('a')?.focus();};

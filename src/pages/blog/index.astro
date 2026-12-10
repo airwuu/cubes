@@ -4,4 +4,4 @@ import PostList from '../../components/PostList.astro';
 import { getPosts } from '../../lib/posts';
 const posts=await getPosts();
 ---
-<Layout title="Journal"><header class="index-header"><p class="eyebrow">A PERSONAL JOURNAL</p><h1 tabindex="-1">Notes from<br/>the rabbit hole.</h1><p>Things I’ve tried, things I’m building,<br class="desktop-break"/> and thoughts along the way.</p></header><PostList posts={posts}/></Layout>
+<Layout title="Journal"><header class="index-header"><h1 tabindex="-1">Journal</h1><p>Notes on technology, things I build, and everything in between.</p></header><div class="journal-search" hidden><label class="sr-only" for="post-search">Search posts</label><input id="post-search" type="search" placeholder="Search posts" autocomplete="off"/><button class="quiet-button clear-search" type="button">Clear</button></div><p class="search-status" role="status" hidden></p><PostList posts={posts}/></Layout>

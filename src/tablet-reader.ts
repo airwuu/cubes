@@ -76,11 +76,15 @@ export function createTabletReader(renderer:T.WebGLRenderer, container:HTMLEleme
     size();
     if(!supported){ready=true;return;}
     const controller=new AbortController();
-    for(const type of ['scroll','load','error','toggle','focusin','focusout','input','pointerover','pointerout'])element.addEventListener(type,request,{capture:true,passive:true,signal:controller.signal});
+    for(const type of ['reader:paint','scroll','load','error','toggle','focusin','focusout','input','pointerover','pointerout'])element.addEventListener(type,request,{capture:true,passive:true,signal:controller.signal});
     const mutation=new MutationObserver(request);mutation.observe(element,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','open','aria-current']});
     const resize=new ResizeObserver(request);resize.observe(element);
     const timeout=setTimeout(()=>{if(!ready&&element===next)fallback();},2500);
     cleanup=()=>{clearTimeout(timeout);controller.abort();mutation.disconnect();resize.disconnect();};
+    let motionFrame=0;
+    const animate=()=>{if(motionFrame)cancelAnimationFrame(motionFrame);const until=performance.now()+400;const tick=()=>{if(document.hidden)return;request();if(performance.now()<until)motionFrame=requestAnimationFrame(tick);};tick();};
+    element.addEventListener('transitionrun',animate,{signal:controller.signal});
+    const previousCleanup=cleanup;cleanup=()=>{if(motionFrame)cancelAnimationFrame(motionFrame);previousCleanup();};
     failures=0;request();
     // Font completion can change wrapping without a DOM mutation.
     void document.fonts.ready.then(()=>{if(element===next)request();});

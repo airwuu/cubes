@@ -1,6 +1,8 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import Dock from '../components/Dock.astro';
+import { getPosts } from '../lib/posts';
+const recentPosts=(await getPosts()).slice(0,6);
 import '../styles/site.css';
 interface Props { title: string; description?: string; home?: boolean; image?: string; published?: Date; noindex?: boolean; }
 const {title, description='Notes on technology, things I build, and everything in between. By Aaron Wu.',home=false,image='/images/scene-home.webp',published,noindex=false}=Astro.props;
@@ -9,7 +11,7 @@ const ogImage=new URL(image,Astro.site);
 const structured=published ? { '@context':'https://schema.org','@type':'BlogPosting',headline:title,description,datePublished:published.toISOString(),url:canonical.href,mainEntityOfPage:canonical.href,image:ogImage.href,author:{'@type':'Person',name:'Aaron Wu',url:'https://airwu.dev/authors/airwu/'}} : null;
 ---
 <!doctype html>
-<html lang="en" data-theme="dark" data-view={home?'home':'blog'}>
+<html lang="en" data-theme="light" data-view={home?'home':'blog'}>
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>{title} | airwu.dev</title><meta name="description" content={description}/>
@@ -22,6 +24,9 @@ const structured=published ? { '@context':'https://schema.org','@type':'BlogPost
 {published && <meta property="article:published_time" content={published.toISOString()}/>}
 {noindex && <meta name="robots" content="noindex"/>}
 {structured && <script type="application/ld+json" set:html={JSON.stringify(structured).replace(/</g,'\\u003c')}/>}
+<script is:inline>
+try { document.documentElement.dataset.theme=localStorage.getItem('journal-theme')==='dark'?'dark':'light'; } catch {}
+</script>
 <ClientRouter />
 </head>
 <body>
@@ -38,8 +43,19 @@ const structured=published ? { '@context':'https://schema.org','@type':'BlogPost
         <svg width="27" height="13" viewBox="0 0 29 14" fill="none"><rect x=".5" y=".5" width="24" height="13" rx="3" stroke="currentColor" opacity=".6"/><rect x="2.5" y="2.5" width="20" height="9" rx="1.5" fill="currentColor"/><path d="M26 4.5v5a2.5 2.5 0 0 0 0-5" fill="currentColor" opacity=".6"/></svg>
       </span>
     </div>
-    <header class="reader-bar"><a href="/" class="home-link" aria-label="Return to the scene">airwu<span>.dev</span></a><a href="/blog/">All posts</a><a href="/rss.xml" data-astro-reload class="rss-link">RSS</a></header>
+    <div class="journal-shell">
+    <button class="sidebar-backdrop" aria-label="Close navigation" tabindex="-1"></button>
+    <aside class="journal-sidebar" id="journal-sidebar" aria-label="Journal navigation">
+      <a class="sidebar-brand" href="/blog/">airwu.dev</a>
+      <nav class="primary-nav"><a href="/blog/">Journal</a><a href="/tags/">Topics</a><a href="/authors/">Authors</a></nav>
+      <section class="sidebar-recent"><p>Recent posts</p>{recentPosts.map(post=><a href={`/blog/${post.id}/`}>{post.data.title}</a>)}</section>
+      <div class="sidebar-contents"></div>
+      <nav class="sidebar-bottom"><a href="/rss.xml" data-astro-reload>RSS feed</a><a href="/">Back to the scene</a></nav>
+    </aside>
+    <div class="journal-workspace">
+    <header class="reader-bar"><button class="icon-button sidebar-toggle" aria-label="Toggle navigation" aria-controls="journal-sidebar" aria-expanded="true">☰</button><a class="home-link" href="/blog/">Journal</a><div class="compact-contents"></div>{published && <button class="quiet-button focus-toggle" aria-pressed="false">Focus</button>}<button class="icon-button theme-toggle" aria-label="Toggle dark mode" aria-pressed="false">◐</button><div class="shell-progress" aria-hidden="true"></div></header>
     <main id="content" class="reader-scroll" tabindex="-1"><div class="reader-inner"><slot /></div><footer class="reader-footer"><span>Written by airwu.</span><a href="/">Back to the scene</a></footer></main>
+    </div></div>
     <a class="tablet-home-bar" href="/" aria-label="Return to the hero"><span></span></a>
   </div>
 </div>}

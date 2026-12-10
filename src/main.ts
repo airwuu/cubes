@@ -387,6 +387,9 @@ const tabletFill=new T.RectAreaLight(0xfff0df,2.4,4.8,2.65);scene.add(tabletFill
 const tabletFillHome=new T.Vector3(),tabletFillSide=new T.Vector3();
 const chassis=new T.Mesh(tabletSlab(10,7,.18,.3),new T.MeshStandardMaterial({color:0x303538,roughness:.32,metalness:.8}));chassis.castShadow=true;tablet.add(chassis);
 const glass=new T.Mesh(tabletSlab(9.94,6.94,.025,.28),new T.MeshPhysicalMaterial({color:0x080c10,roughness:.095,metalness:0,ior:1.5,clearcoat:1,clearcoatRoughness:.075}));glass.position.y=.1;glass.receiveShadow=true;tablet.add(glass);
+// A raised metal power key on the top edge, inset from the right corner.
+const powerButton=new T.Mesh(tabletSlab(.62,.07,.05,.03),new T.MeshStandardMaterial({color:0x858585,roughness:.3,metalness:.9}));
+powerButton.position.set(4.25,.015,-3.505);powerButton.castShadow=true;powerButton.receiveShadow=true;tablet.add(powerButton);
 const screenGeometry=new T.ShapeGeometry(tabletOutline(9.65,6.65,.16));
 // ShapeGeometry's default UVs are world coordinates; map the complete display to the bezel.
 const screenPositions=screenGeometry.getAttribute('position'),screenUV=screenGeometry.getAttribute('uv');
@@ -420,7 +423,7 @@ function updateTabletEnvironment(){
  const target=windowPMREM.fromScene(windowLight.reflectionScene,.008,.1,250,{
   position:tabletReflectionProbe,size:256,
  });
- for(const material of [chassis.material,glass.material,displayMaterial,lens.material]){
+ for(const material of [chassis.material,glass.material,displayMaterial,lens.material,powerButton.material]){
   material.envMap=target.texture;material.envMapIntensity=1;material.needsUpdate=true;
  }
  tabletEnvironment?.dispose();tabletEnvironment=target;
@@ -444,6 +447,7 @@ function pose(target:SceneView){
   tabletLayoutKey=layoutKey;
  }
  chassis.scale.x=width/10;glass.scale.x=width/10;
+ powerButton.position.x=width/2-.75;
  const inset=(mobile?9:18)*7/frameHeight;
  screen.scale.set((width-2*inset)/9.65,(7-2*inset)/6.65,1);
  if(target==='home')return {position:home.position.clone(),rotation:home.quaternion.clone()};

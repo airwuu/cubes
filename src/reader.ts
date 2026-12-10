@@ -45,6 +45,15 @@ function initializeReader(){
  cleanupReader();
  const scroller=root();if(!scroller){cleanupReader=()=>{};return;}
  const controller=new AbortController();const signal=controller.signal;
+ const updateClock=()=>{
+  const now=new Date();
+  const clock=document.querySelector('[data-tablet-clock]');
+  const date=document.querySelector('[data-tablet-date]');
+  if(clock)clock.textContent=now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  if(date)date.textContent=now.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'});
+ };
+ updateClock();
+ const clockInterval=window.setInterval(updateClock,30_000);
  const toc=scroller.querySelector<HTMLDetailsElement>('.toc');
  const links=Array.from(scroller.querySelectorAll<HTMLAnchorElement>('.toc a[href^="#"]'));
  const entries=links.map(link=>({link,heading:document.getElementById(decodeURIComponent(link.hash.slice(1)))})).filter(entry=>entry.heading!==null);
@@ -78,7 +87,7 @@ function initializeReader(){
  });
  if(!scrollToHash())scroller.scrollTop=nextIsTraversal?(positions.get(currentKey)??0):0;
  update();
- cleanupReader=()=>{controller.abort();resize.disconnect();if(scheduled)cancelAnimationFrame(scheduled);};
+ cleanupReader=()=>{clearInterval(clockInterval);controller.abort();resize.disconnect();if(scheduled)cancelAnimationFrame(scheduled);};
 }
 
 document.addEventListener('astro:before-preparation',event=>{

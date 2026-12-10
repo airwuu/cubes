@@ -77,6 +77,6 @@ export function createAtmosphere(scene:T.Scene){
  grain.className='film-grain';grain.setAttribute('aria-hidden','true');
  grain.style.backgroundImage=`url(${canvas.toDataURL()})`;
  grain.style.opacity=String(settings.grainOpacity);
- document.body.append(grain);
- return {update(dt:number){material.uniforms.time.value+=dt;material.uniforms.pixelRatio.value=Math.min(devicePixelRatio,2);}};
+ document.querySelector('#scene')!.append(grain);
+ return {dispose(){grain.remove();geometry.dispose();material.dispose();},update(dt:number){material.uniforms.time.value+=dt;material.uniforms.pixelRatio.value=Math.min(devicePixelRatio,2);}};
 }

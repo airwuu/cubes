@@ -1,21 +1,35 @@
 import * as T from 'three';
+import githubSvg from './assets/icons/github.svg?raw';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import R from '@dimforge/rapier3d-compat';
-import './style.css';
+import type R from '@dimforge/rapier3d-compat';
 import { createAsciiFloor } from './ascii-floor';
 import { cubeDrops } from './drop-config';
 import { createPlants } from './plants';
 import { createAtmosphere } from './atmosphere';
 import { addWindowLight } from './window-light';
-await R.init();
+export type SceneView = 'home' | 'blog';
+export async function createScene(container: HTMLElement, initialView: SceneView) {
+const lifetime = new AbortController();
+const listen = (target: EventTarget, event: string, callback: EventListener) => target.addEventListener(event, callback, {signal:lifetime.signal});
+let disposed=false, paused=false, physicsReady=false;
+let view:SceneView=initialView;
+let R: typeof import('@dimforge/rapier3d-compat').default;
+let world: R.World;
+let groundCollider: R.Collider;
+let physicsPromise:Promise<void>|undefined;
+const device=navigator as Navigator & {deviceMemory?:number,connection?:{saveData?:boolean}};
+let lowPower=device.connection?.saveData===true || (device.hardwareConcurrency>0&&device.hardwareConcurrency<=4) || (device.deviceMemory!==undefined&&device.deviceMemory<=4);
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let transition:{start:number;position:T.Vector3;rotation:T.Quaternion;targetPosition:T.Vector3;targetRotation:T.Quaternion;resolve:()=>void}|null=null;
+
 const renderer = new T.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
-document.querySelector('#scene')!.append(renderer.domElement);
+renderer.setPixelRatio(Math.min(devicePixelRatio,lowPower?1:2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
+container.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#343638');
 const pmrem=new T.PMREMGenerator(renderer);const room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();scene.environmentIntensity=.22;
 // Broad studio strips create readable curved reflections instead of small,
@@ -63,7 +77,7 @@ const light=new T.DirectionalLight(0xffe9d2,3.2);
 // Move the sun back along the same direction to include the extended wall.
 light.position.set(-64,32,16);
 light.castShadow=true;
-light.shadow.mapSize.set(2048,2048);
+light.shadow.mapSize.set(lowPower?1024:2048,lowPower?1024:2048);
 // Cover the surrounding floor as well as the window; otherwise the shadow
 // frustum boundary looks like the wall ends and sunlight leaks around it.
 Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:160});
@@ -79,20 +93,23 @@ const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add
 const warm=new T.PointLight(0xffe5c4,.25,18,2);warm.position.set(-5,3,2);scene.add(warm);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.08,.12,2));
+const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.08,.12,2);bloom.enabled=!lowPower;composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const atmosphere=createAtmosphere(scene);
-const world=new R.World({x:0,y:-9.81,z:0});const groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
-for(const [x,z,hx,hz] of [[-6,0,.2,6],[6,0,.2,6],[0,-4,6,.2],[0,4,6,.2]])world.createCollider(R.ColliderDesc.cuboid(hx,4,hz).setTranslation(x,2,z));
+
 const baseGradients=[
  [0xff753f,0xc51d7b], // coral → magenta
  [0x3155e7,0x13cbd5], // cobalt → cyan
  [0x078b65,0xa4d632], // emerald → lime
  [0x7532ce,0xee509e], // violet → pink
  [0xf4bb32,0xe54b24], // amber → orange
+ [0x72777c,0x43484d], // GitHub: neutral graphite
+ [0x72777c,0x43484d], // email
+ [0x72777c,0x43484d], // RSS
+ [0x72777c,0x43484d], // LinkedIn
 ];
-const colors=[0xf88456,0x8fc5ff,0xa7e9c0,0xd1b2ff,0xf2da7c,0xaaaaaf,0xff9da7,0x83d9d0];
-const asciiFloor=createAsciiFloor(floor.material,colors.slice(0,5));
+const colors=[0xf88456,0x8fc5ff,0xa7e9c0,0xd1b2ff,0xf2da7c,0xb9b5c5,0x9edbd4,0xeeb580,0x8ec4ef];
+const asciiFloor=createAsciiFloor(floor.material,colors);
 // Lowercase 5 × 7 dot-matrix letters, in reading order.
 const patterns=[
  '00000/00000/01110/00001/01111/10001/01111',
@@ -100,6 +117,22 @@ const patterns=[
  '00000/00000/10110/11001/10000/10000/10000',
  '00000/00000/10001/10001/10101/10101/01010',
  '00000/00000/10001/10001/10001/10011/01101',
+];
+// Sample the actual GitHub mark into the LED grid instead of approximating its silhouette.
+const githubCanvas=document.createElement('canvas');githubCanvas.width=githubCanvas.height=16;
+const githubContext=githubCanvas.getContext('2d')!;
+githubContext.scale(16/24,16/24);
+githubContext.fill(new Path2D(githubSvg.match(/ d="([^"]+)"/)![1]));
+// Exaggerate the cutout ears before sampling: the original tips disappear at LED resolution.
+githubContext.globalCompositeOperation='destination-out';
+githubContext.fill(new Path2D('M4.5 2.5 L10 6.5 L5 9.5 Z M19.5 2.5 L14 6.5 L19 9.5 Z'));
+const githubPixels=githubContext.getImageData(0,0,16,16).data;
+const githubPattern=Array.from({length:16},(_,y)=>Array.from({length:16},(_,x)=>githubPixels[(y*16+x)*4+3]>=100?'1':'0').join(''));
+const iconPatterns=[
+ githubPattern,
+ ['000000000000','011111111110','110000000011','101000000101','100100001001','100010010001','100001100001','100000000001','100000000001','110000000011','011111111110','000000000000'],
+ ['111111000000','111111110000','000001111000','000000011100','111100001110','111110000110','000111000011','000011100011','110001100011','111001100011','111000000000','000000000000'],
+ ['110000000000','110000000000','000000000000','110011011100','110011111110','110011100110','110011000110','110011000110','110011000110','110011000110','110011000110','000000000000'],
 ];
 const items:{mesh:T.Group,body:R.RigidBody}[]=[];const targets:T.Object3D[]=[];
 // A superellipse gives continuously curved sides instead of a rounded rectangle.
@@ -213,18 +246,51 @@ function colorfulBase(index:number){
 
 
 const dotGeometry=new T.SphereGeometry(.022,12,8);
+type IconGlow={material:T.MeshStandardMaterial;base:T.Color;neon:T.Color;value:number;from:number;target:number;start:number};
+const iconGlows:IconGlow[]=[];
+const luminance=(color:T.Color)=>.2126*color.r+.7152*color.g+.0722*color.b;
+const mailBase=new T.Color(colors[6]).lerp(new T.Color(0xffffff),.65);
+const mailHue={h:0,s:0,l:0};new T.Color(0x35e5d0).getHSL(mailHue);
+const mailNeon=new T.Color().setHSL(mailHue.h,1,.48);
+const mailReference=new T.Color();
+let hoveredGlow:IconGlow|undefined;
+function setHoveredGlow(next:IconGlow|undefined){
+ if(next===hoveredGlow)return;
+ const now=performance.now();
+ for(const glow of iconGlows){glow.from=glow.value;glow.target=glow===next?1:0;glow.start=now;}
+ hoveredGlow=next;wake();
+}
+function updateIconGlows(now:number){
+ let active=false;
+ for(const glow of iconGlows){
+  const t=reducedMotion.matches?1:Math.min(1,(now-glow.start)/180);
+  glow.value=T.MathUtils.lerp(glow.from,glow.target,t*t*(3-2*t));
+  glow.material.color.copy(glow.base).lerp(glow.neon,glow.value);
+  // Equal perceived emission across hues; keep the mail icon as the brightness reference.
+  mailReference.copy(mailBase).lerp(mailNeon,glow.value);
+  const brightness=luminance(mailReference)/Math.max(.001,luminance(glow.material.color));
+  glow.material.emissive.copy(glow.material.color).multiplyScalar(brightness);
+  glow.material.emissiveIntensity=T.MathUtils.lerp(2.45,5.5,glow.value);
+  if(t<1&&glow.from!==glow.target)active=true;
+ }
+ return active;
+}
 let sharedGlass:T.MeshPhysicalMaterial|undefined;
-for(let i=0;i<5;i++){
+for(let i=0;i<cubeDrops.length;i++){
  const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass??=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:.012,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
  base.castShadow=true;base.receiveShadow=true;g.add(base);targets.push(base);
  // A complete 18 × 18 matrix sits on the opaque base, beneath the glass.
  // Unlit dots remain visible; the letter is just the illuminated subset.
- const pattern=patterns[i].split('/');
+ const pattern=i<5?patterns[i].split('/'):iconPatterns[i-5];
+ const isLit=(row:number,col:number)=>{
+  const y=i<5?Math.floor(row/2)-1:row-Math.floor((18-pattern.length)/2),x=i<5?Math.floor(col/2)-2:col-Math.floor((18-pattern[0].length)/2);
+  return y>=0&&y<pattern.length&&x>=0&&x<pattern[0].length&&pattern[y][x]==='1';
+ };
  const litColor=new T.Color(colors[i]).lerp(new T.Color(0xffffff),.65);
  const unlitColor=new T.Color(colors[i]).multiplyScalar(.22);
 
- const litCount=(pattern.join('').split('1').length-1)*4;
+ const litCount=Array.from({length:324},(_,n)=>isLit(Math.floor(n/18),n%18)).filter(Boolean).length;
  const litDots=new T.InstancedMesh(dotGeometry,new T.MeshStandardMaterial({
   color:litColor,emissive:litColor,emissiveIntensity:2.45,roughness:.6,
  }),litCount);
@@ -244,8 +310,7 @@ for(let i=0;i<5;i++){
  let litIndex=0,unlitIndex=0;
  for(let row=0;row<18;row++){
   for(let col=0;col<18;col++){
-   const glyphRow=Math.floor(row/2)-1,glyphCol=Math.floor(col/2)-2;
-   const on=glyphRow>=0&&glyphRow<7&&glyphCol>=0&&glyphCol<5&&pattern[glyphRow][glyphCol]==='1';
+   const on=isLit(row,col);
    matrix.compose(new T.Vector3((col-8.5)*.0725,.009,(row-8.5)*.0725),
     new T.Quaternion(),new T.Vector3(1,.4,1));
    if(on){
@@ -259,28 +324,98 @@ for(let i=0;i<5;i++){
  }
  g.add(litDots,unlitDots);
  const drop=cubeDrops[i];
- const body=world.createRigidBody(
-  R.RigidBodyDesc.dynamic()
-   .setTranslation(...drop.position)
-   .setLinvel(...drop.velocity)
-   .setCcdEnabled(true)
-   .setLinearDamping(.8)
-   .setAngularDamping(1.8)
- );
  const [rx,ry,rz]=drop.rotationDegrees.map(T.MathUtils.degToRad);
- body.setRotation(new T.Quaternion().setFromEuler(new T.Euler(rx,ry,rz)),true);
- world.createCollider(R.ColliderDesc.roundCuboid(.645,.132,.645,.18).setTranslation(0,-.078,0).setFriction(.8).setRestitution(.18).setDensity(1),body);shell.userData.item={body,mesh:g};base.userData.item=shell.userData.item;scene.add(g);items.push({mesh:g,body});
+ g.position.set(...drop.position);g.rotation.set(rx,ry,rz);
+ let glow:IconGlow|undefined;
+ if(drop.href){
+  // Neutral bases keep links distinct from the name; hover retains a vivid identity color.
+  const hsl={h:0,s:0,l:0};
+  new T.Color([0xb78aff,0x35e5d0,0xff8d32,0x299dff][i-5]).getHSL(hsl);
+  glow={material:litDots.material,base:litColor.clone(),neon:new T.Color().setHSL(hsl.h,1,.48),value:0,from:0,target:0,start:0};
+  iconGlows.push(glow);
+ }
+ const item={mesh:g,body:undefined as unknown as R.RigidBody,href:drop.href,label:drop.letter,glow};
+ shell.userData.item=item;base.userData.item=item;scene.add(g);items.push(item);
+}
+async function initializePhysics(){
+ if(physicsReady)return;
+ if(physicsPromise)return physicsPromise;
+ physicsPromise=(async()=>{
+  R=(await import('@dimforge/rapier3d-compat')).default;
+  await R.init();if(disposed)return;
+  world=new R.World({x:0,y:-9.81,z:0});
+  groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
+  for(const [x,z,hx,hz] of [[-6,0,.2,6],[6,0,.2,6],[0,-4,6,.2],[0,4,6,.2]])world.createCollider(R.ColliderDesc.cuboid(hx,4,hz).setTranslation(x,2,z));
+  for(const [i,item] of items.entries()){
+   const drop=cubeDrops[i];
+   const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...drop.position).setLinvel(...drop.velocity).setCcdEnabled(true).setLinearDamping(.8).setAngularDamping(1.8));
+   body.setRotation(item.mesh.quaternion,true);
+   world.createCollider(R.ColliderDesc.roundCuboid(.645,.132,.645,.18).setTranslation(0,-.078,0).setFriction(.8).setRestitution(.18).setDensity(1),body);
+   item.body=body;
+   beforeStep.set(body.handle,{center:new T.Vector3(),linear:new T.Vector3(),angular:new T.Vector3()});
+  }
+  physicsReady=true;
+  if(reducedMotion.matches){for(let n=0;n<240;n++)world.step();for(const item of items){item.mesh.position.copy(item.body.translation());item.mesh.quaternion.copy(item.body.rotation());item.body.sleep();}}
+  wake();
+ })();
+ return physicsPromise;
+}
+// The tablet sits off-camera to the right, in the same sunlit room.
+const tablet=new T.Group();tablet.position.set(22,.3,0);scene.add(tablet);
+const chassis=new T.Mesh(new T.BoxGeometry(10,.16,7),new T.MeshStandardMaterial({color:0x171b1d,roughness:.38,metalness:.6}));chassis.castShadow=true;tablet.add(chassis);
+const screen=new T.Mesh(new T.PlaneGeometry(9.65,6.65),new T.MeshBasicMaterial({color:0x202325}));screen.rotation.x=-Math.PI/2;screen.position.y=.09;tablet.add(screen);
+function pose(target:SceneView){
+ const aspect=innerWidth/innerHeight;
+ const scale=Math.max(1,1.5/aspect);
+ if(target==='home'){
+  const position=new T.Vector3(0,18*scale,7*scale);
+  const dummy=new T.PerspectiveCamera();dummy.position.copy(position);dummy.lookAt(0,0,0);
+  return {position,rotation:dummy.quaternion.clone()};
+ }
+ const frame=document.querySelector<HTMLElement>('.tablet-frame');
+ const rect=frame?.getBoundingClientRect();
+ const fraction=rect?rect.height/innerHeight:.9;
+ const distance=7/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))*fraction);
+ const width=7*(rect?rect.width/rect.height:aspect);
+ chassis.scale.x=width/10;screen.scale.x=(width-.35)/9.65;
+ const position=new T.Vector3(22,.3+distance,0);
+ const dummy=new T.PerspectiveCamera();dummy.position.copy(position);dummy.up.set(0,0,-1);dummy.lookAt(tablet.position);
+ return {position,rotation:dummy.quaternion.clone()};
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
-renderer.domElement.onpointerdown=e=>{point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
-renderer.domElement.onpointermove=point;function release(){drag=null;renderer.domElement.style.cursor='grab';}renderer.domElement.onpointerup=release;renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;window.addEventListener('blur',release);
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;const scale=Math.max(1,1.5/camera.aspect);camera.position.set(0,18*scale,7*scale);composer.setSize(innerWidth,innerHeight);camera.lookAt(0,0,0);camera.updateProjectionMatrix();asciiFloor.resize(camera);}window.addEventListener('resize',()=>{resize();renderer.shadowMap.needsUpdate=true;wake();});resize();
+let clickCandidate:{x:number;y:number;href:string}|null=null;
+renderer.domElement.onpointerdown=e=>{if(view!=='home'||!physicsReady||transition)return;point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointermove=e=>{
+ point(e);
+ if(clickCandidate&&Math.hypot(e.clientX-clickCandidate.x,e.clientY-clickCandidate.y)>7)clickCandidate=null;
+ if(!drag&&view==='home'){
+  const item=ray.intersectObjects(targets)[0]?.object.userData.item;
+  setHoveredGlow(e.pointerType==='touch'?undefined:item?.glow);
+  renderer.domElement.style.cursor=item?'grab':'default';
+  renderer.domElement.title=item?.href?`${item.label} — click to open, drag to play`:'';
+ }
+};
+function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);renderer.domElement.style.cursor='default';}
+renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
+renderer.domElement.onpointerup=()=>{
+ const href=clickCandidate?.href;release();
+ if(href){if(href.startsWith('https:'))window.open(href,'_blank','noopener,noreferrer');else location.assign(href);}
+};
+renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;listen(window,'blur',release);
+
+function resize(){
+ renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
+ const target=pose(view);camera.position.copy(target.position);camera.quaternion.copy(target.rotation);
+ if(transition){transition.resolve();transition=null;}
+ asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
+}
+listen(window,'resize',resize);
 // Emit at actual floor contacts; settled cubes stop feeding the wave field.
 // Sample pre-solver point velocity, including angular motion, so a tipping
 // edge can strike while the opposite edge remains in contact.
 const beforeStep=new Map<number,{center:T.Vector3,linear:T.Vector3,angular:T.Vector3}>();
-for(const {body} of items)beforeStep.set(body.handle,{center:new T.Vector3(),linear:new T.Vector3(),angular:new T.Vector3()});
+
 function updateFloorContacts(){
  for(const [source,{body}] of items.entries()){
   const state=beforeStep.get(body.handle);if(!state||body.isSleeping())continue;
@@ -311,11 +446,6 @@ function updateFloorContacts(){
 
 // No recurring callbacks once the bodies and their wave tails have settled.
 let last=0,acc=0,waveElapsed=0,frame:number|null=null,painted=0,nextPaint=0;
-// These optional hints are conservative proxies, not a reliable GPU classification.
-const device=navigator as Navigator & {deviceMemory?:number,connection?:{saveData?:boolean}};
-const lowPower=device.connection?.saveData===true
- || (device.hardwareConcurrency>0&&device.hardwareConcurrency<=4)
- || (device.deviceMemory!==undefined&&device.deviceMemory<=4);
 let fps=lowPower?15:24,windowStart=0,badWindows=0,warmUntil=0;
 const intervals:number[]=[];
 const override=location.hostname==='localhost'||location.hostname==='127.0.0.1' ? new URLSearchParams(location.search).get('fps') : null;
@@ -323,41 +453,70 @@ if(override==='24'||override==='15')fps=Number(override);
 renderer.shadowMap.autoUpdate=false;
 renderer.shadowMap.needsUpdate=true;
 function wake(){
- if(document.hidden||frame!==null)return;
+ if(disposed||paused||document.hidden||frame!==null)return;
  last=performance.now();waveElapsed=0;painted=0;nextPaint=0;windowStart=last;warmUntil=last+1000;intervals.length=0;
  frame=requestAnimationFrame(tick);
 }
 function tick(now:number){
  frame=null;
- if(document.hidden)return;
+ if(disposed||paused||document.hidden)return;
  const dt=Math.min((now-last)/1000,.1);last=now;acc=Math.min(acc+dt,.1);waveElapsed=Math.min(waveElapsed+dt,.1);
  if(painted&&now<nextPaint-1){frame=requestAnimationFrame(tick);return;}
- const moving=!!drag||items.some(i=>!i.body.isSleeping());
- atmosphere.update(waveElapsed);
- asciiFloor.update(waveElapsed);waveElapsed=0;
+ if(transition){
+  const t=Math.min(1,(now-transition.start)/700),ease=t*t*(3-2*t);
+  camera.position.lerpVectors(transition.position,transition.targetPosition,ease);
+  camera.quaternion.slerpQuaternions(transition.rotation,transition.targetRotation,ease);
+  if(t===1){const complete=transition.resolve;transition=null;asciiFloor.resize(camera);complete();}
+ }
+ const simulate=view==='home'&&physicsReady&&!transition;
+ const moving=simulate&&(!!drag||items.some(i=>!i.body.isSleeping()));
+ if(simulate){atmosphere.update(waveElapsed);asciiFloor.update(waveElapsed);}waveElapsed=0;
  if(moving){
 while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items){const state=beforeStep.get(body.handle)!;state.center.copy(body.worldCom());state.linear.copy(body.linvel());state.angular.copy(body.angvel());}world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
+ const glowAnimating=updateIconGlows(now);
  composer.render();
  if(fps===24&&painted&&now>warmUntil){
   intervals.push(now-painted);
   if(now-windowStart>=1000){
    intervals.sort((a,b)=>a-b);
    badWindows=intervals[Math.floor((intervals.length-1)*.95)] >60?badWindows+1:0;
-   if(badWindows>=2&&override!=='24')fps=15;
+   if(badWindows>=2&&override!=='24'){fps=15;if(!lowPower){lowPower=true;renderer.setPixelRatio(1);composer.setPixelRatio(1);bloom.enabled=false;light.shadow.mapSize.set(1024,1024);light.shadow.map?.dispose();light.shadow.map=null;renderer.shadowMap.needsUpdate=true;}}
    intervals.length=0;windowStart=now;
   }
  }
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||(view==='home'&&physicsReady&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
 }
-document.addEventListener('visibilitychange',()=>{
+listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
  else wake();
 });
-renderer.domElement.addEventListener('webglcontextlost',()=>{if(frame!==null)cancelAnimationFrame(frame);frame=null;});
-renderer.domElement.addEventListener('webglcontextrestored',()=>{renderer.shadowMap.needsUpdate=true;wake();});
-wake();
+listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition');}));
+listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';renderer.shadowMap.needsUpdate=true;wake();});
+resize();
+if(initialView==='home')void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
+return {
+ async setView(next:SceneView,animate=true){
+  if(disposed)return;
+  transition?.resolve();transition=null;release();
+  const changed=view!==next;view=next;
+  if(next==='home')void initializePhysics().catch(error=>console.error('Physics unavailable',error));
+  const target=pose(next);
+  if(!changed||!animate||reducedMotion.matches||document.hidden){camera.position.copy(target.position);camera.quaternion.copy(target.rotation);asciiFloor.resize(camera);wake();return;}
+  await new Promise<void>(resolve=>{transition={start:performance.now(),position:camera.position.clone(),rotation:camera.quaternion.clone(),targetPosition:target.position,targetRotation:target.rotation,resolve};wake();});
+ },
+ pause(){paused=true;release();if(frame!==null)cancelAnimationFrame(frame);frame=null;},
+ resume(){paused=false;wake();},
+ resize,
+ dispose(){
+  disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
+  world?.free();composer.dispose();bloom.dispose();
+  scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
+  scene.environment?.dispose();glassEnvironment.dispose();renderer.dispose();renderer.domElement.remove();atmosphere.dispose();
+ },
+};
+}

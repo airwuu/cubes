@@ -1,0 +1,6 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import {getPosts} from '../../lib/posts';
+const tags=[...new Set((await getPosts()).flatMap(p=>p.data.tags))].sort();
+---
+<Layout title="Tags"><header class="index-header"><h1 tabindex="-1">Tags</h1></header><ul class="directory">{tags.map(tag=><li><a href={`/tags/${encodeURIComponent(tag)}/`}>#{tag}</a></li>)}</ul></Layout>

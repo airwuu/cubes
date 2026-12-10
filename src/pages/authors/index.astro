@@ -1,0 +1,6 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import {getCollection} from 'astro:content';
+const authors=await getCollection('authors');
+---
+<Layout title="Authors"><header class="index-header"><h1 tabindex="-1">Authors</h1></header><ul class="directory">{authors.map(a=><li><a href={`/authors/${a.id}/`}>{a.data.name}</a></li>)}</ul></Layout>

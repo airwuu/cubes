@@ -1,0 +1,20 @@
+---
+import { render, getEntries, type CollectionEntry } from 'astro:content';
+import { Image } from 'astro:assets';
+import Layout from '../../layouts/Layout.astro';
+import { getPosts, formatDate, readingTime } from '../../lib/posts';
+export async function getStaticPaths(){const posts=await getPosts();return posts.map((post,i)=>({params:{id:post.id},props:{post,prev:posts[i+1],next:posts[i-1]}}));}
+interface Props {post:CollectionEntry<'blog'>;prev?:CollectionEntry<'blog'>;next?:CollectionEntry<'blog'>;}
+const {post,prev,next}=Astro.props;
+const {Content,headings}=await render(post);
+const authors=await getEntries(post.data.authors);
+---
+<Layout title={post.data.title} description={post.data.description} image={post.data.image?.src} published={post.data.date}>
+<article>
+<header class="article-header"><p class="eyebrow">THE JOURNAL</p><h1 tabindex="-1">{post.data.title}</h1><p class="article-deck">{post.data.description}</p><div class="article-meta"><time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time><span>{readingTime(post.body)} min read</span>{authors.map(a=><a href={`/authors/${a.id}/`}>{a.data.name}</a>)}</div><div class="post-tags">{post.data.tags.map(tag=><a href={`/tags/${encodeURIComponent(tag)}/`}>#{tag}</a>)}</div></header>
+{headings.length>0 && <details class="toc"><summary><span>On this page</span><span class="toc-current" aria-hidden="true"></span></summary><nav aria-label="Table of contents"><ol>{headings.filter(h=>h.depth<=4).map(h=><li data-depth={h.depth}><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol></nav><div class="reading-progress" aria-hidden="true"></div></details>}
+{post.data.image && <Image class="article-image" src={post.data.image} alt={post.data.title} widths={[480,800,1200]} sizes="(max-width: 700px) 90vw, 680px" loading="lazy"/>}
+<prose-content><Content /></prose-content>
+</article>
+<nav class="post-navigation" aria-label="More posts">{prev && <a href={`/blog/${prev.id}/`}><span>OLDER ENTRY</span>{prev.data.title}</a>}{next && <a href={`/blog/${next.id}/`}><span>NEWER ENTRY</span>{next.data.title}</a>}</nav>
+</Layout>

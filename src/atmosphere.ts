@@ -11,17 +11,30 @@ export function createAtmosphere(scene:T.Scene){
   positions.set([(random()-.5)*13,.3+random()*3.5,(random()-.5)*9],i*3);
   phases[i]=random()*Math.PI*2;
  }
+ // Most particles stay fine; only one in ten becomes a faint defocused disc.
+ const sizes=new Float32Array(settings.dustCount);
+ const defocus=new Float32Array(settings.dustCount);
+ for(let i=0;i<settings.dustCount;i++){
+  const blurred=i%10===0;
+  sizes[i]=blurred?7+random()*8:1+Math.pow(random(),2)*3.5;
+  defocus[i]=blurred?.75+random()*.25:random()*.25;
+ }
  const geometry=new T.BufferGeometry();
  geometry.setAttribute('position',new T.BufferAttribute(positions,3));
  geometry.setAttribute('phase',new T.BufferAttribute(phases,1));
+ geometry.setAttribute('size',new T.BufferAttribute(sizes,1));
+ geometry.setAttribute('defocus',new T.BufferAttribute(defocus,1));
  const material=new T.ShaderMaterial({
   transparent:true,depthWrite:false,depthTest:true,
   uniforms:{time:{value:0},opacity:{value:settings.dustOpacity},pixelRatio:{value:Math.min(devicePixelRatio,2)}},
   vertexShader:`
    attribute float phase;
+   attribute float size;
+   attribute float defocus;
    uniform float time;
    uniform float pixelRatio;
    varying float brightness;
+   varying float blur;
    void main(){
     vec3 p=position;
     p.x+=.18*sin(time*.18+phase);
@@ -29,15 +42,20 @@ export function createAtmosphere(scene:T.Scene){
     p.z+=.12*cos(time*.15+phase);
     vec4 viewPosition=modelViewMatrix*vec4(p,1.0);
     gl_Position=projectionMatrix*viewPosition;
-    gl_PointSize=clamp(38.0/-viewPosition.z,1.0,3.0)*pixelRatio;
+    gl_PointSize=clamp(size*20.0/-viewPosition.z,1.0,18.0)*pixelRatio;
+    blur=defocus;
     brightness=.4+.6*pow(.5+.5*sin(phase+time*.2),2.0);
    }`,
   fragmentShader:`
    uniform float opacity;
    varying float brightness;
+   varying float blur;
    void main(){
     float radius=length(gl_PointCoord-.5)*2.0;
-    float alpha=(1.0-smoothstep(.1,1.0,radius))*opacity*brightness;
+    // Soft filled bokeh, without bright rings; larger discs are much fainter.
+    float profile=mix(1.0-smoothstep(.05,1.0,radius),
+      exp(-3.5*radius*radius)*(1.0-smoothstep(.65,1.0,radius)),blur);
+    float alpha=profile*opacity*brightness*mix(1.0,.22,blur);
     gl_FragColor=vec4(vec3(1.0,.88,.69),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

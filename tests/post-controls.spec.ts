@@ -1,0 +1,28 @@
+import { test, expect } from '@playwright/test';
+test.use({ launchOptions: process.env.PLAYWRIGHT_CHROMIUM_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : {} });
+const base = process.env.JOURNAL_TEST_URL || 'http://localhost:4321';
+test('post controls collapse and search all published content', async ({ page, request }) => {
+ const response = await request.get(`${base}/search.json`);
+ expect(response.ok()).toBeTruthy();
+ const posts = await response.json();
+ expect(posts.length).toBeGreaterThan(0);
+ await page.goto(`${base}${posts[0].url}?reader=projected`);
+ const controls=page.locator('.glass-controls');
+ await expect(controls).toBeVisible();
+ await page.locator('.reader-scroll').evaluate(el=>{el.scrollTop=400;});
+ await expect(controls).toHaveClass(/collapsed/);
+ await page.getByRole('button',{name:'Expand reading controls'}).click();
+ await expect(controls).not.toHaveClass(/collapsed/);
+ await page.getByRole('button',{name:'Search all posts',exact:true}).click();
+ await expect(page.getByRole('dialog')).toBeVisible();
+ await page.locator('#global-search').fill('no-match-xyz-123456');
+ await expect(page.locator('.global-search-status')).toHaveText('0 posts found');
+ await page.locator('#global-search').fill(posts[0].title);
+ await expect(page.locator('.global-search-results a').first()).toContainText(posts[0].title);
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog')).toBeHidden();
+ await expect(page.getByRole('button',{name:'Search all posts',exact:true})).toBeFocused();
+ const before=await page.locator('html').getAttribute('data-theme');
+ await page.locator('.glass-theme').click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme',before==='dark'?'light':'dark');
+});

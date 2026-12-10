@@ -64,22 +64,19 @@ function initializeReader(){
  const sidebar=document.querySelector<HTMLElement>('.journal-sidebar')!;
  const toggles=Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-toggle'));
  const toggle=document.querySelector<HTMLButtonElement>('.sidebar-reopen')!;
- const focus=document.querySelector<HTMLButtonElement>('.focus-toggle');
- let collapsed=false;try{collapsed=localStorage.getItem('journal-sidebar')==='closed';screen.classList.toggle('focus-mode',sessionStorage.getItem('journal-focus')==='true'&&!!focus);}catch{}
+ let collapsed=false;try{collapsed=localStorage.getItem('journal-sidebar')==='closed';}catch{}
  const layout=()=>{
   const wide=screen.clientWidth>=900;
-  const visible=!screen.classList.contains('focus-mode')&&(wide?!collapsed:screen.classList.contains('drawer-open'));
+  const visible=wide?!collapsed:screen.classList.contains('drawer-open');
   screen.classList.toggle('sidebar-closed',!visible);sidebar.inert=!visible;for(const button of toggles){button.setAttribute('aria-expanded',String(visible));button.setAttribute('aria-label',wide?(visible?'Collapse sidebar':'Expand sidebar'):(visible?'Close navigation':'Open navigation'));}
-  focus?.setAttribute('aria-pressed',String(screen.classList.contains('focus-mode')));if(focus)focus.textContent=screen.classList.contains('focus-mode')?'Exit focus':'Focus';
   const destination=document.querySelector(visible&&wide?'.sidebar-contents':'.compact-contents');
   if(toc&&destination&&toc.parentElement!==destination){destination.append(toc);toc.open=visible&&wide;}
  };
- const toggleSidebar=()=>{if(screen.clientWidth>=900){collapsed=!collapsed;try{localStorage.setItem('journal-sidebar',collapsed?'closed':'open');}catch{}}else screen.classList.toggle('drawer-open');screen.classList.remove('focus-mode');layout();if(screen.classList.contains('drawer-open'))sidebar.querySelector<HTMLElement>('a')?.focus();};
+ const toggleSidebar=()=>{if(screen.clientWidth>=900){collapsed=!collapsed;try{localStorage.setItem('journal-sidebar',collapsed?'closed':'open');}catch{}}else screen.classList.toggle('drawer-open');layout();if(screen.classList.contains('drawer-open'))sidebar.querySelector<HTMLElement>('a')?.focus();};
  toggles.forEach(button=>button.addEventListener('click',toggleSidebar,{signal}));
  const close=()=>{screen.classList.remove('drawer-open');layout();toggle.focus();};
  document.querySelector('.sidebar-backdrop')?.addEventListener('click',close,{signal});
  screen.addEventListener('keydown',e=>{if(!screen.classList.contains('drawer-open'))return;if(e.key==='Escape'){e.stopPropagation();e.preventDefault();close();}if(e.key==='Tab'){const items=Array.from(sidebar.querySelectorAll<HTMLElement>('a,button,summary'));const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}},{signal});
- focus?.addEventListener('click',()=>{const top=scroller.scrollTop;screen.classList.toggle('focus-mode');try{sessionStorage.setItem('journal-focus',String(screen.classList.contains('focus-mode')));}catch{}layout();scroller.scrollTop=top;},{signal});
  const shellResize=new ResizeObserver(layout);shellResize.observe(screen);layout();
  const search=document.querySelector<HTMLInputElement>('#post-search');
  if(search){document.querySelector<HTMLElement>('.journal-search')!.hidden=false;const status=document.querySelector<HTMLElement>('.search-status')!;const rows=Array.from(scroller.querySelectorAll<HTMLElement>('[data-search]'));const filter=()=>{const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const row of rows){row.hidden=!terms.every(t=>row.dataset.search!.includes(t));if(!row.hidden)count++;}status.hidden=!terms.length;status.textContent=count?`${count} ${count===1?'post':'posts'}`:'No posts found. Try another search.';};search.addEventListener('input',filter,{signal});document.querySelector('.clear-search')?.addEventListener('click',()=>{search.value='';filter();search.focus();},{signal});}

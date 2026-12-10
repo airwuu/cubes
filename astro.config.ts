@@ -1,4 +1,4 @@
-import { defineConfig } from 'astro/config';
+import { defineConfig, passthroughImageService } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { satteri } from '@astrojs/markdown-satteri';
 import { blockExpressiveCode, inlineExpressiveCode } from './src/lib/expressive-code';
@@ -11,6 +11,7 @@ export default defineConfig({
   site: 'https://airwu.dev',
   output: 'static',
   compressHTML: true,
+  image: { service: passthroughImageService() },
   integrations: [sitemap()],
   markdown: {
     syntaxHighlight: false,

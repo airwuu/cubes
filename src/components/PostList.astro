@@ -1,9 +1,10 @@
 ---
 import type { CollectionEntry } from 'astro:content';
+import { Image } from 'astro:assets';
 import { formatDate, readingTime } from '../lib/posts';
 interface Props { posts: CollectionEntry<'blog'>[]; }
 const {posts}=Astro.props;
 ---
 <ol class="post-list">
-{posts.map(post=><li data-search={`${post.data.title} ${post.data.description} ${post.data.tags.join(" ")}`.toLowerCase()}><a href={`/blog/${post.id}/`}><div class="post-date"><time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time><span>{readingTime(post.body)} min read</span></div><h2>{post.data.title}</h2><p>{post.data.description}</p><span class="post-tags">{post.data.tags.map(tag=>`#${tag}`).join('  ')}</span></a></li>)}
+{posts.map(post=><li data-search={`${post.data.title} ${post.data.description} ${post.data.tags.join(" ")}`.toLowerCase()}><a class="post-card" href={`/blog/${post.id}/`}>{post.data.image ? <Image class="post-thumbnail" src={post.data.image} alt="" widths={[160,320]} sizes="(max-width: 700px) 25vw, 160px" loading="lazy"/> : <img class="post-thumbnail" src="/images/airwu.png" alt="" loading="lazy"/>}<div class="post-card-copy"><div class="post-date"><time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time><span>{readingTime(post.body)} min read</span></div><h2>{post.data.title}</h2><p>{post.data.description}</p><span class="post-tags">{post.data.tags.map(tag=>`#${tag}`).join('  ')}</span></div></a></li>)}
 </ol>

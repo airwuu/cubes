@@ -61,8 +61,17 @@ html[data-theme=dark]{color-scheme:dark;--background:#212121;--foreground:#ecece
 .sidebar-brand img{display:block;width:24px;height:24px;border-radius:50%;object-fit:cover}
 .sidebar-brand-row .icon-button{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:7px}
 .sidebar-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.journal-sidebar a.sidebar-icon-link{display:flex;align-items:center;gap:10px}
+.sidebar-icon-link svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .sidebar-reopen{display:none}
 .sidebar-closed .sidebar-reopen{display:grid}
 .reader-bar .home-link{display:none}
 @container(min-width:900px){.sidebar-closed .sidebar-collapse{display:none}.sidebar-closed .reader-bar .home-link{display:block}}
 @container(max-width:899px){.sidebar-brand-row .sidebar-collapse{display:none}.reader-bar .home-link{display:block}}
+
+.post-list li>a.post-card{display:grid;grid-template-columns:clamp(88px,25%,160px) minmax(0,1fr);gap:18px;align-items:center}
+.post-thumbnail{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--muted)}
+.post-card-copy{min-width:0}
+.post-card-copy h2{margin-top:8px}
+.post-card-copy p{margin-bottom:10px}
+@media(max-width:700px){.post-list li>a.post-card{grid-template-columns:clamp(76px,27%,112px) minmax(0,1fr);gap:14px}.post-card-copy p{font-size:13px;line-height:1.5}}

@@ -106,3 +106,99 @@ document.addEventListener('astro:page-load',()=>{
 // Initial event is emitted by ClientRouter; fallback also supports a page without it.
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{initializeReader();void startScene();},{once:true});
 else {initializeReader();void startScene();}
+
+// The scene journey owns input only outside the readable screen, or at its top edge.
+let journeyFrame=0;
+let scrollTarget:number|undefined;
+let routePending=false;
+let upwardIntent=0;
+let lastInput=0;
+let openedAt=0;
+let sceneAvailable=true;
+window.addEventListener('tablet:unavailable',()=>{sceneAvailable=false;cancelAnimationFrame(journeyFrame);scrollTarget=undefined;});
+window.addEventListener('tablet:available',()=>{sceneAvailable=true;void scene?.setView(view(),false);});
+async function finishJourney(){
+ if(!scene||routePending)return;
+ const progress=scene.getProgress();
+ const destination=progress===1&&view()==='home'?'/blog/':progress===0&&view()==='blog'?'/':null;
+ if(!destination)return;
+ routePending=true;
+ try {const {navigate}=await import('astro:transitions/client');await navigate(destination);}
+ catch {location.assign(destination);}
+ finally {routePending=false;openedAt=performance.now();}
+}
+function scrub(delta:number){
+ if(!scene||!sceneAvailable||routePending||delta===0)return false;
+ const current=scene.getProgress();
+ if(current===0&&delta<0)return false;
+ if(current===1){
+  if(delta>=0||(root()?.scrollTop??0)>1||performance.now()-openedAt<600){upwardIntent=0;return false;}
+  const now=performance.now();if(now-lastInput>220)upwardIntent=0;lastInput=now;
+  upwardIntent+=-delta;if(upwardIntent<65)return false;
+ }
+ const alreadyScrolling=scrollTarget!==undefined;
+ if(!alreadyScrolling)cancelAnimationFrame(journeyFrame);
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){
+  cancelAnimationFrame(journeyFrame);
+  scrollTarget=undefined;scene.setProgress(delta>0?1:0);void finishJourney();return true;
+ }
+ scrollTarget=Math.max(0,Math.min(1,(scrollTarget??current)+delta/850));
+ if(alreadyScrolling)return true;
+ let previous=performance.now();
+ const step=(now:number)=>{
+  if(!scene||scrollTarget===undefined)return;
+  const remaining=scrollTarget-scene.getProgress();
+  // Time-based damping keeps wheels and trackpads equally smooth at any refresh rate.
+  const alpha=1-Math.exp(-Math.min(now-previous,64)/90);previous=now;
+  if(Math.abs(remaining)<.0005){
+   scene.setProgress(scrollTarget);scrollTarget=undefined;void finishJourney();
+  }else{
+   scene.setProgress(scene.getProgress()+remaining*alpha);
+   journeyFrame=requestAnimationFrame(step);
+  }
+ };
+ journeyFrame=requestAnimationFrame(step);return true;
+}
+
+function openTablet(){
+ if(!scene||!sceneAvailable){location.assign('/blog/');return;}
+ if(routePending)return;
+ cancelAnimationFrame(journeyFrame);scrollTarget=undefined;
+ const from=scene.getProgress(),start=performance.now();
+ const step=(now:number)=>{
+  const t=Math.min(1,(now-start)/850),ease=t*t*(3-2*t);
+  scene!.setProgress(from+(1-from)*ease);
+  if(t<1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)journeyFrame=requestAnimationFrame(step);
+  else {scene!.setProgress(1);void finishJourney();}
+ };
+ journeyFrame=requestAnimationFrame(step);
+}
+window.addEventListener('tablet:open',openTablet);
+document.addEventListener('click',event=>{
+ const target=(event.target as Element).closest('a[data-open-tablet]');
+ if(!target||!scene||!sceneAvailable||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();openTablet();
+});
+window.addEventListener('wheel',event=>{
+ if(event.ctrlKey||event.target instanceof Element&&event.target.closest('pre, .toc[open]'))return;
+ const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
+ if(scrub(delta))event.preventDefault();
+},{passive:false});
+let touchY:number|undefined;
+window.addEventListener('touchstart',event=>{touchY=event.touches.length===1?event.touches[0].clientY:undefined;},{passive:true});
+window.addEventListener('touchmove',event=>{
+ if(touchY===undefined||event.touches.length!==1)return;
+ const next=event.touches[0].clientY,delta=touchY-next;touchY=next;
+ // A pointer captured by a cube retains its drag interaction.
+ if(document.querySelector<HTMLCanvasElement>('#scene canvas')?.style.cursor==='grabbing')return;
+ if(scrub(delta*1.8))event.preventDefault();
+},{passive:false});
+window.addEventListener('touchend',()=>{touchY=undefined;},{passive:true});
+document.addEventListener('keydown',event=>{
+ if(event.target instanceof Element&&event.target.closest('input,textarea,select,button,a,[contenteditable]'))return;
+ if(event.key==='Escape'&&scene&&scene.getProgress()>0){cancelAnimationFrame(journeyFrame);scrollTarget=undefined;void scene.setView('home').then(finishJourney);event.preventDefault();}
+ else if(['ArrowDown','PageDown','ArrowUp','PageUp',' '].includes(event.key)){
+  if(scrub(event.key==='ArrowUp'||event.key==='PageUp'||event.shiftKey?-120:120))event.preventDefault();
+ }
+});
+document.addEventListener('astro:before-preparation',()=>{cancelAnimationFrame(journeyFrame);scrollTarget=undefined;upwardIntent=0;});

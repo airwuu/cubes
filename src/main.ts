@@ -25,7 +25,9 @@ let physicsPromise:Promise<void>|undefined;
 const device=navigator as Navigator & {deviceMemory?:number,connection?:{saveData?:boolean}};
 let lowPower=device.connection?.saveData===true || (device.hardwareConcurrency>0&&device.hardwareConcurrency<=4) || (device.deviceMemory!==undefined&&device.deviceMemory<=4);
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
-let transition:{start:number;position:T.Vector3;rotation:T.Quaternion;targetPosition:T.Vector3;targetRotation:T.Quaternion;resolve:()=>void}|null=null;
+let progress=initialView==='home'?0:1;
+let cameraDirty=true;
+let transition:{start:number;from:number;to:number;resolve:()=>void}|null=null;
 
 const renderer = new T.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,lowPower?1:2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
@@ -360,39 +362,66 @@ async function initializePhysics(){
  })();
  return physicsPromise;
 }
-// The tablet sits off-camera to the right, in the same sunlit room.
-const tablet=new T.Group();tablet.position.set(22,.3,0);scene.add(tablet);
-const chassis=new T.Mesh(new T.BoxGeometry(10,.16,7),new T.MeshStandardMaterial({color:0x171b1d,roughness:.38,metalness:.6}));chassis.castShadow=true;tablet.add(chassis);
-const screen=new T.Mesh(new T.PlaneGeometry(9.65,6.65),new T.MeshBasicMaterial({color:0x202325}));screen.rotation.x=-Math.PI/2;screen.position.y=.09;tablet.add(screen);
+// A physical tablet at the front of the room, with its far edge visible in the hero.
+function tabletOutline(width:number,height:number,radius:number){
+ const shape=new T.Shape(),x=-width/2,y=-height/2;
+ shape.moveTo(x+radius,y);shape.lineTo(x+width-radius,y);shape.quadraticCurveTo(x+width,y,x+width,y+radius);
+ shape.lineTo(x+width,y+height-radius);shape.quadraticCurveTo(x+width,y+height,x+width-radius,y+height);
+ shape.lineTo(x+radius,y+height);shape.quadraticCurveTo(x,y+height,x,y+height-radius);
+ shape.lineTo(x,y+radius);shape.quadraticCurveTo(x,y,x+radius,y);
+ return shape;
+}
+function tabletSlab(width:number,height:number,depth:number,radius:number){
+ const geometry=new T.ExtrudeGeometry(tabletOutline(width,height,radius),{depth,bevelEnabled:false,curveSegments:12});
+ geometry.rotateX(-Math.PI/2);geometry.translate(0,-depth/2,0);return geometry;
+}
+const tablet=new T.Group();tablet.rotation.y=T.MathUtils.degToRad(-7);scene.add(tablet);
+const chassis=new T.Mesh(tabletSlab(10,7,.18,.3),new T.MeshStandardMaterial({color:0x303538,roughness:.32,metalness:.8}));chassis.castShadow=true;tablet.add(chassis);
+const glass=new T.Mesh(tabletSlab(9.94,6.94,.025,.28),new T.MeshStandardMaterial({color:0x080c10,roughness:.17,metalness:.25}));glass.position.y=.1;tablet.add(glass);
+const screen=new T.Mesh(new T.ShapeGeometry(tabletOutline(9.65,6.65,.16)),new T.MeshBasicMaterial({color:0x101619}));screen.rotation.x=-Math.PI/2;screen.position.y=.115;tablet.add(screen);
+const lens=new T.Mesh(new T.SphereGeometry(.027,12,8),new T.MeshStandardMaterial({color:0x263c50,metalness:.7,roughness:.18}));lens.position.set(0,.125,-3.43);tablet.add(lens);
 function pose(target:SceneView){
- const aspect=innerWidth/innerHeight;
- const scale=Math.max(1,1.5/aspect);
- if(target==='home'){
-  const position=new T.Vector3(0,18*scale,7*scale);
-  const dummy=new T.PerspectiveCamera();dummy.position.copy(position);dummy.lookAt(0,0,0);
-  return {position,rotation:dummy.quaternion.clone()};
- }
- const frame=document.querySelector<HTMLElement>('.tablet-frame');
- const rect=frame?.getBoundingClientRect();
- const fraction=rect?rect.height/innerHeight:.9;
- const distance=7/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))*fraction);
- const width=7*(rect?rect.width/rect.height:aspect);
- chassis.scale.x=width/10;screen.scale.x=(width-.35)/9.65;
- const position=new T.Vector3(22,.3+distance,0);
- const dummy=new T.PerspectiveCamera();dummy.position.copy(position);dummy.up.set(0,0,-1);dummy.lookAt(tablet.position);
- return {position,rotation:dummy.quaternion.clone()};
+ const aspect=innerWidth/innerHeight,scale=Math.max(1,1.5/aspect);
+ const home=new T.PerspectiveCamera(camera.fov,aspect,.1,100);
+ home.position.set(0,18*scale,7*scale);home.lookAt(0,0,0);home.updateMatrixWorld();
+ // Project a point near the viewport bottom onto the tablet plane.
+ const edgeRay=new T.Raycaster();edgeRay.setFromCamera(new T.Vector2(0,-.86),home);
+ const edge=new T.Vector3();edgeRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-.3),edge);
+ tablet.position.set(0,.3,edge.z+3.5*Math.cos(tablet.rotation.y));
+ const mobile=innerWidth<=700;
+ const frameWidth=mobile?innerWidth-12:Math.min(1060,innerWidth-100);
+ const frameHeight=innerHeight-(mobile?12:80);
+ const width=7*frameWidth/frameHeight;
+ chassis.scale.x=width/10;glass.scale.x=width/10;
+ const inset=(mobile?9:18)*7/frameHeight;
+ screen.scale.set((width-2*inset)/9.65,(7-2*inset)/6.65,1);
+ if(target==='home')return {position:home.position.clone(),rotation:home.quaternion.clone()};
+ const distance=7/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))*(frameHeight/innerHeight));
+ const dummy=new T.PerspectiveCamera();dummy.position.set(0,tablet.position.y+.115+distance,tablet.position.z);dummy.up.set(0,0,-1).applyQuaternion(tablet.quaternion);dummy.lookAt(tablet.position);
+ return {position:dummy.position.clone(),rotation:dummy.quaternion.clone()};
+}
+function applyProgress(value:number){
+ cameraDirty=true;
+ progress=T.MathUtils.clamp(value,0,1);
+ const from=pose('home'),to=pose('blog'),ease=progress*progress*(3-2*progress);
+ camera.position.lerpVectors(from.position,to.position,ease);camera.quaternion.slerpQuaternions(from.rotation,to.rotation,ease);
+ document.documentElement.classList.toggle('tablet-moving',progress<1&&(progress>0||document.documentElement.dataset.view==='blog'));
+ document.documentElement.style.setProperty('--journey',String(progress));
+ screen.material.color.setHex(progress===1?0x202325:0x101619);
+ camera.updateMatrixWorld();
+ if(progress===0||progress===1)asciiFloor.resize(camera);
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
 let clickCandidate:{x:number;y:number;href:string}|null=null;
-renderer.domElement.onpointerdown=e=>{if(view!=='home'||!physicsReady||transition)return;point(e);const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointerdown=e=>{if(view!=='home'||transition)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady||progress>0)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=e=>{
  point(e);
  if(clickCandidate&&Math.hypot(e.clientX-clickCandidate.x,e.clientY-clickCandidate.y)>7)clickCandidate=null;
  if(!drag&&view==='home'){
   const item=ray.intersectObjects(targets)[0]?.object.userData.item;
   setHoveredGlow(e.pointerType==='touch'?undefined:item?.glow);
-  renderer.domElement.style.cursor=item?'grab':'default';
+  renderer.domElement.style.cursor=ray.intersectObject(tablet,true).length?'pointer':item?'grab':'default';
   renderer.domElement.title=item?.href?`${item.label} — click to open, drag to play`:'';
  }
 };
@@ -400,14 +429,14 @@ function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);rende
 renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
 renderer.domElement.onpointerup=()=>{
  const href=clickCandidate?.href;release();
+ if(href==='#tablet'){window.dispatchEvent(new Event('tablet:open'));return;}
  if(href){if(href.startsWith('https:'))window.open(href,'_blank','noopener,noreferrer');else location.assign(href);}
 };
 renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;listen(window,'blur',release);
 
 function resize(){
  renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
- const target=pose(view);camera.position.copy(target.position);camera.quaternion.copy(target.rotation);
- if(transition){transition.resolve();transition=null;}
+ applyProgress(progress);
  asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
 }
 listen(window,'resize',resize);
@@ -461,14 +490,13 @@ function tick(now:number){
  frame=null;
  if(disposed||paused||document.hidden)return;
  const dt=Math.min((now-last)/1000,.1);last=now;acc=Math.min(acc+dt,.1);waveElapsed=Math.min(waveElapsed+dt,.1);
- if(painted&&now<nextPaint-1){frame=requestAnimationFrame(tick);return;}
+ if(!cameraDirty&&!transition&&painted&&now<nextPaint-1){frame=requestAnimationFrame(tick);return;}
  if(transition){
   const t=Math.min(1,(now-transition.start)/700),ease=t*t*(3-2*t);
-  camera.position.lerpVectors(transition.position,transition.targetPosition,ease);
-  camera.quaternion.slerpQuaternions(transition.rotation,transition.targetRotation,ease);
+  applyProgress(T.MathUtils.lerp(transition.from,transition.to,ease));
   if(t===1){const complete=transition.resolve;transition=null;asciiFloor.resize(camera);complete();}
  }
- const simulate=view==='home'&&physicsReady&&!transition;
+ const simulate=view==='home'&&progress===0&&physicsReady&&!transition;
  const moving=simulate&&(!!drag||items.some(i=>!i.body.isSleeping()));
  if(simulate){atmosphere.update(waveElapsed);asciiFloor.update(waveElapsed);}waveElapsed=0;
  if(moving){
@@ -476,7 +504,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
- composer.render();
+ composer.render();cameraDirty=false;
  if(fps===24&&painted&&now>warmUntil){
   intervals.push(now-painted);
   if(now-windowStart>=1000){
@@ -489,25 +517,27 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(transition||glowAnimating||(view==='home'&&physicsReady&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||(view==='home'&&progress===0&&physicsReady&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
 }
 listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
  else wake();
 });
-listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition');}));
-listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';renderer.shadowMap.needsUpdate=true;wake();});
+listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition','tablet-moving');container.dataset.ready='false';window.dispatchEvent(new Event('tablet:unavailable'));}));
+listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
 resize();
 if(initialView==='home')void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 return {
+ getProgress(){return progress;},
+ setProgress(value:number){transition?.resolve();transition=null;release();applyProgress(reducedMotion.matches?(value>=.5?1:0):value);wake();},
  async setView(next:SceneView,animate=true){
   if(disposed)return;
   transition?.resolve();transition=null;release();
   const changed=view!==next;view=next;
   if(next==='home')void initializePhysics().catch(error=>console.error('Physics unavailable',error));
-  const target=pose(next);
-  if(!changed||!animate||reducedMotion.matches||document.hidden){camera.position.copy(target.position);camera.quaternion.copy(target.rotation);asciiFloor.resize(camera);wake();return;}
-  await new Promise<void>(resolve=>{transition={start:performance.now(),position:camera.position.clone(),rotation:camera.quaternion.clone(),targetPosition:target.position,targetRotation:target.rotation,resolve};wake();});
+  const target=next==='home'?0:1;
+  if(progress===target||!changed||!animate||reducedMotion.matches||document.hidden){applyProgress(target);wake();return;}
+  await new Promise<void>(resolve=>{transition={start:performance.now(),from:progress,to:target,resolve};wake();});
  },
  pause(){paused=true;release();if(frame!==null)cancelAnimationFrame(frame);frame=null;},
  resume(){paused=false;wake();},

@@ -16,3 +16,15 @@
 
 /* Keep semantic links available to keyboards and without WebGL. */
 body:has(#scene[data-ready="true"]) .dock .social-fallback:not(:focus){position:absolute;width:1px;height:1px;min-width:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+
+/* HTML appears only when the physical screen is directly beneath the camera. */
+.tablet-moving .tablet-frame{opacity:0;pointer-events:none;visibility:hidden}
+#scene[data-ready=true]~.home-content{opacity:clamp(0,calc(1 - var(--journey,0)*4),1)}
+#scene[data-ready=true]~.home-content .blog-link:not(:focus){position:absolute;width:1px;height:1px;min-width:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+.home-content .dock{bottom:115px}
+.tablet-screen{transition:filter .25s,opacity .25s}
+.scene-transition .tablet-screen,.tablet-moving .tablet-screen{filter:brightness(0);opacity:0}
+@media(prefers-reduced-motion:reduce){.tablet-frame,.tablet-screen{transition:none}}
+
+body:has(#scene[data-ready="true"]) .home-content .dock{border:0;background:none;box-shadow:none;padding:0}
+body:has(#scene[data-ready="true"]) .home-content .dock:focus-within{padding:7px;background:#252829e8}

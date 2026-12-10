@@ -4,7 +4,6 @@ description: 'Over the past year, I have attended 4 hackathons and won multiple 
 date: 2025-05-20
 tags: ['thoughts']
 image: './w.jpg'
-authors: ['airwu']
 ---
 ## What are Hackathons?
 Hackathons are typically 24-48 hour competitions where contestants create a project based on the hackathon "tracks". These are essentially categories you can win in (e.g. AI track winners would have the best use of AI), and are often sponsored by companies who want to create some interest in their field.

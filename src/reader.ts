@@ -46,7 +46,7 @@ function initializeReader(){
  const scroller=root();if(!scroller){cleanupReader=()=>{};return;}
  const controller=new AbortController();const signal=controller.signal;
  const themeButton=document.querySelector<HTMLButtonElement>('.theme-toggle');
- const applyTheme=()=>{let theme='light';try{theme=localStorage.getItem('journal-theme')==='dark'?'dark':'light';}catch{} document.documentElement.dataset.theme=theme;themeButton?.setAttribute('aria-pressed',String(theme==='dark'));document.querySelector('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));};
+ const applyTheme=()=>{let theme='dark';try{theme=localStorage.getItem('journal-theme')==='light'?'light':'dark';}catch{} document.documentElement.dataset.theme=theme;themeButton?.setAttribute('aria-pressed',String(theme==='dark'));document.querySelector('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));};
  applyTheme();
  themeButton?.addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('journal-theme',theme);}catch{}document.documentElement.dataset.theme=theme;themeButton.setAttribute('aria-pressed',String(theme==='dark'));document.querySelector('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));},{signal});
  scroller.querySelector('.back-top')?.addEventListener('click',()=>scroller.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),{signal});
@@ -62,18 +62,20 @@ function initializeReader(){
  const toc=document.querySelector<HTMLDetailsElement>('.toc');
  const screen=document.querySelector<HTMLElement>('.tablet-screen')!;
  const sidebar=document.querySelector<HTMLElement>('.journal-sidebar')!;
- const toggle=document.querySelector<HTMLButtonElement>('.sidebar-toggle')!;
+ const toggles=Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-toggle'));
+ const toggle=document.querySelector<HTMLButtonElement>('.sidebar-reopen')!;
  const focus=document.querySelector<HTMLButtonElement>('.focus-toggle');
  let collapsed=false;try{collapsed=localStorage.getItem('journal-sidebar')==='closed';screen.classList.toggle('focus-mode',sessionStorage.getItem('journal-focus')==='true'&&!!focus);}catch{}
  const layout=()=>{
   const wide=screen.clientWidth>=900;
   const visible=!screen.classList.contains('focus-mode')&&(wide?!collapsed:screen.classList.contains('drawer-open'));
-  screen.classList.toggle('sidebar-closed',!visible);sidebar.inert=!visible;toggle.setAttribute('aria-expanded',String(visible));
+  screen.classList.toggle('sidebar-closed',!visible);sidebar.inert=!visible;for(const button of toggles){button.setAttribute('aria-expanded',String(visible));button.setAttribute('aria-label',wide?(visible?'Collapse sidebar':'Expand sidebar'):(visible?'Close navigation':'Open navigation'));}
   focus?.setAttribute('aria-pressed',String(screen.classList.contains('focus-mode')));if(focus)focus.textContent=screen.classList.contains('focus-mode')?'Exit focus':'Focus';
   const destination=document.querySelector(visible&&wide?'.sidebar-contents':'.compact-contents');
   if(toc&&destination&&toc.parentElement!==destination){destination.append(toc);toc.open=visible&&wide;}
  };
- toggle.addEventListener('click',()=>{if(screen.clientWidth>=900){collapsed=!collapsed;try{localStorage.setItem('journal-sidebar',collapsed?'closed':'open');}catch{}}else screen.classList.toggle('drawer-open');screen.classList.remove('focus-mode');layout();if(screen.classList.contains('drawer-open'))sidebar.querySelector<HTMLElement>('a')?.focus();},{signal});
+ const toggleSidebar=()=>{if(screen.clientWidth>=900){collapsed=!collapsed;try{localStorage.setItem('journal-sidebar',collapsed?'closed':'open');}catch{}}else screen.classList.toggle('drawer-open');screen.classList.remove('focus-mode');layout();if(screen.classList.contains('drawer-open'))sidebar.querySelector<HTMLElement>('a')?.focus();};
+ toggles.forEach(button=>button.addEventListener('click',toggleSidebar,{signal}));
  const close=()=>{screen.classList.remove('drawer-open');layout();toggle.focus();};
  document.querySelector('.sidebar-backdrop')?.addEventListener('click',close,{signal});
  screen.addEventListener('keydown',e=>{if(!screen.classList.contains('drawer-open'))return;if(e.key==='Escape'){e.stopPropagation();e.preventDefault();close();}if(e.key==='Tab'){const items=Array.from(sidebar.querySelectorAll<HTMLElement>('a,button,summary'));const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}},{signal});

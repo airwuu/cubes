@@ -4,7 +4,6 @@ description: 'I bought a Framework 13 about one year ago. Heres my thoughts'
 date: 2025-07-15
 tags: ['thoughts','tech']
 image: './w.jpg'
-authors: ['airwu']
 ---
 
 ## The Review Format

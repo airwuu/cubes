@@ -1,9 +1,0 @@
----
-import {getCollection} from 'astro:content';
-import Layout from '../../layouts/Layout.astro';
-import PostList from '../../components/PostList.astro';
-import {getPosts} from '../../lib/posts';
-export async function getStaticPaths(){const posts=await getPosts();return (await getCollection('authors')).map(author=>({params:{id:author.id},props:{author,posts:posts.filter(p=>p.data.authors.some(a=>a.id===author.id))}}));}
-const {author,posts}=Astro.props;
----
-<Layout title={author.data.name}><header class="index-header"><p class="eyebrow">THE AUTHOR</p><h1 tabindex="-1">{author.data.name}</h1><p>{author.data.bio}</p></header><PostList posts={posts}/></Layout>

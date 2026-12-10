@@ -4,7 +4,6 @@ description: 'whats the point of all this work? is it even worth it?'
 date: 2024-07-25
 tags: ['thoughts']
 image: './w.png'
-authors: ['airwu']
 ---
 ## My Opinions Are Not Valuable
 If you want opinions and advice from some ill informed amateur, you're in the right spot! If you want some actual advice, uhhh maybe you can find something of value here.

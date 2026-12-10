@@ -4,7 +4,6 @@ description: 'Maybe it is time for me to switch off pip and venv'
 date: 2026-01-11
 tags: ['tech']
 image: './w.jpg'
-authors: ['airwu']
 ---
 
 # how it started

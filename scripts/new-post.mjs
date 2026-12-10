@@ -6,6 +6,6 @@ const directory=resolve('src/content/blog',slug);
 try {
  await mkdir(directory);
  const title=slug.replaceAll('-',' ');
- await writeFile(resolve(directory,'index.md'),`---\ntitle: '${title}'\ndescription: 'A short summary for the journal and search results.'\ndate: ${new Date().toISOString().slice(0,10)}\nauthors: ['airwu']\ntags: []\ndraft: true\n# image: './cover.jpg'\n---\n\nStart writing here.\n`);
+ await writeFile(resolve(directory,'index.md'),`---\ntitle: '${title}'\ndescription: 'A short summary for the blog and search results.'\ndate: ${new Date().toISOString().slice(0,10)}\ntags: []\ndraft: true\n# image: './cover.jpg'\n---\n\nStart writing here.\n`);
  console.log(`Created src/content/blog/${slug}/index.md (draft). Run npm run dev to preview. Remove draft: true to publish.`);
 } catch(error) {console.error(error.code==='EEXIST'?'That post already exists; no files were changed.':error.message);process.exit(1);}

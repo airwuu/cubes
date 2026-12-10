@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 // Small shared geometry and a static overlay keep atmosphere off the idle scheduler.
-const settings={dustCount:60,dustOpacity:.18,grainOpacity:.035};
+const settings={dustCount:40,dustOpacity:.12,grainOpacity:.022};
 export function createAtmosphere(scene:T.Scene){
  let seed=73;
  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};

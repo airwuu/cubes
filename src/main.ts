@@ -14,7 +14,7 @@ import { createAtmosphere } from './atmosphere';
 import { addWindowLight } from './window-light';
 await R.init();
 const renderer = new T.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
 document.querySelector('#scene')!.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#343638');
 const pmrem=new T.PMREMGenerator(renderer);const room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();scene.environmentIntensity=.22;
@@ -27,9 +27,9 @@ function reflectionPanel(width:number,height:number,position:T.Vector3,color:num
   new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(intensity),side:T.DoubleSide}));
  panel.position.copy(position);panel.lookAt(0,0,0);glassStudio.add(panel);
 }
-reflectionPanel(3,10,new T.Vector3(-5,5,2),0xffe5c6,2.2);
-reflectionPanel(1.3,8,new T.Vector3(6,3,-2),0xd4e6ff,1.5);
-reflectionPanel(7,1.5,new T.Vector3(0,6,-5),0xffffff,1.2);
+reflectionPanel(2.6,10,new T.Vector3(-5,5,2),0xffeddb,2.0);
+reflectionPanel(1.1,8,new T.Vector3(6,3,-2),0xe0eaff,1.25);
+reflectionPanel(7,1.2,new T.Vector3(0,6,-5),0xffffff,1.0);
 // Soft colored studio sources are baked once into the reflection map.
 const softCanvas=document.createElement('canvas');softCanvas.width=softCanvas.height=128;
 const softContext=softCanvas.getContext('2d')!;
@@ -45,17 +45,21 @@ function softReflection(width:number,height:number,position:T.Vector3,color:numb
  panel.position.copy(position);panel.lookAt(0,0,0);glassStudio.add(panel);
 }
 // The camera looks down from +Z: horizontal glass reflects sources above -Z.
-// Saturated cores survive the glass's weak near-normal Fresnel reflection.
-softReflection(5,8,new T.Vector3(-3,8,-4),0xffb7d3,3);
-softReflection(5,8,new T.Vector3(7,8,-4),0xaddfff,2.5);
-softReflection(4,5,new T.Vector3(0,6,-7),0xc4b5ed,2);
+// Restrained warm/cool fill preserves the base colors beneath the glass.
+softReflection(5,8,new T.Vector3(-3,8,-4),0xffe4d0,1.2);
+softReflection(5,8,new T.Vector3(7,8,-4),0xdceaff,1.0);
+// Colored accent cards are baked into the same map: no runtime light passes.
+softReflection(3,5,new T.Vector3(-5,7,-3),0xffa9cf,1.5);
+softReflection(3,6,new T.Vector3(5,7,-5),0x9bdfff,1.35);
+softReflection(4,3,new T.Vector3(0,8,-7),0xc9b4ff,1.1);
+
 const glassEnvironment=pmrem.fromScene(glassStudio,.025).texture;
 softTexture.dispose();
 glassStudio.traverse(object=>{if(object instanceof T.Mesh){object.geometry.dispose();object.material.dispose();}});pmrem.dispose();
 
 const camera=new T.PerspectiveCamera(32,1,.1,100);camera.position.set(0,18,7);camera.lookAt(0,0,0);
 scene.add(new T.HemisphereLight(0xe4e7eb,0x292827,.3));
-const light=new T.DirectionalLight(0xffe5c4,3.5);
+const light=new T.DirectionalLight(0xffe9d2,3.2);
 // Move the sun back along the same direction to include the extended wall.
 light.position.set(-64,32,16);
 light.castShadow=true;
@@ -65,17 +69,17 @@ light.shadow.mapSize.set(2048,2048);
 Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:160});
 light.shadow.camera.updateProjectionMatrix();
 light.shadow.bias=-.0001;
-light.shadow.normalBias=.008;
+light.shadow.normalBias=.004;
 light.shadow.radius=1;
 scene.add(light);
 addWindowLight(scene,light);
 const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
 scene.add(createPlants());
-const rim=new T.DirectionalLight(0xc4d2eb,.2);rim.position.set(4,5,-6);scene.add(rim);
-const warm=new T.PointLight(0xffe5c4,.45,18,2);warm.position.set(-5,3,2);scene.add(warm);
+const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add(rim);
+const warm=new T.PointLight(0xffe5c4,.25,18,2);warm.position.set(-5,3,2);scene.add(warm);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.12,.12,2));
+composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.08,.12,2));
 composer.addPass(new OutputPass());
 const atmosphere=createAtmosphere(scene);
 const world=new R.World({x:0,y:-9.81,z:0});const groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
@@ -211,7 +215,7 @@ function colorfulBase(index:number){
 const dotGeometry=new T.SphereGeometry(.022,12,8);
 let sharedGlass:T.MeshPhysicalMaterial|undefined;
 for(let i=0;i<5;i++){
- const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass??=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.035,transmission:1,thickness:.38,ior:1.52,dispersion:.025,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
+ const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass??=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:.012,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
  base.castShadow=true;base.receiveShadow=true;g.add(base);targets.push(base);
  // A complete 18 × 18 matrix sits on the opaque base, beneath the glass.
@@ -222,8 +226,17 @@ for(let i=0;i<5;i++){
 
  const litCount=(pattern.join('').split('1').length-1)*4;
  const litDots=new T.InstancedMesh(dotGeometry,new T.MeshStandardMaterial({
-  color:litColor,emissive:litColor,emissiveIntensity:2.8,roughness:.6,
+  color:litColor,emissive:litColor,emissiveIntensity:2.45,roughness:.6,
  }),litCount);
+ // Instance colors normally tint only diffuse light; vary emission too so
+ // differences remain visible in the luminous dots beneath the glass.
+ litDots.material.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace(
+   '#include <emissivemap_fragment>',
+   '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n totalEmissiveRadiance *= vColor.rgb;\n#endif',
+  );
+ };
+ litDots.material.customProgramCacheKey=()=> 'led-instance-emission-v2';
  const unlitDots=new T.InstancedMesh(dotGeometry,new T.MeshStandardMaterial({
   color:unlitColor,roughness:.8,
  }),324-litCount);
@@ -235,7 +248,12 @@ for(let i=0;i<5;i++){
    const on=glyphRow>=0&&glyphRow<7&&glyphCol>=0&&glyphCol<5&&pattern[glyphRow][glyphCol]==='1';
    matrix.compose(new T.Vector3((col-8.5)*.0725,.009,(row-8.5)*.0725),
     new T.Quaternion(),new T.Vector3(1,.4,1));
-   if(on)litDots.setMatrixAt(litIndex++,matrix);
+   if(on){
+    // Fixed manufacturing variation, uploaded once rather than animated per dot.
+    const brightness=.50+.50*((row*17+col*31+i*13)%23)/22;
+    litDots.setColorAt(litIndex,new T.Color(brightness,brightness,brightness));
+    litDots.setMatrixAt(litIndex++,matrix);
+   }
    else unlitDots.setMatrixAt(unlitIndex++,matrix);
   }
  }

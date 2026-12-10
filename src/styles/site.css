@@ -59,10 +59,22 @@ html[data-theme=dark]{color-scheme:dark;--background:#212121;--foreground:#ecece
 .sidebar-brand-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:-8px -4px 0}
 .journal-sidebar .sidebar-brand{display:flex;align-items:center;gap:9px;min-width:0;padding:9px 8px;font-size:14px}
 .sidebar-brand img{display:block;width:24px;height:24px;border-radius:50%;object-fit:cover}
-.sidebar-brand-row .icon-button{display:grid;place-items:center;flex:none;width:34px;height:34px;padding:7px}
-.sidebar-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sidebar-brand-row .icon-button{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:7px}
+/* Keep navigation and liquid controls in the same outline icon family. */
+.sidebar-toggle svg,
+.sidebar-icon-link svg,
+.glass-controls svg,
+.search-close svg {
+  width:22px;
+  height:22px;
+  flex:none;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
 .journal-sidebar a.sidebar-icon-link{display:flex;align-items:center;gap:10px}
-.sidebar-icon-link svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .sidebar-reopen{display:none}
 .sidebar-closed .sidebar-reopen{display:grid}
 .reader-bar .home-link{display:none}

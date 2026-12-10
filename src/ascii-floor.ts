@@ -37,7 +37,9 @@ export function createAsciiFloor(material: T.MeshStandardMaterial, colors: numbe
   // PlaneGeometry UV's V axis becomes -Z after rotating onto the floor.
   texture.repeat.set(200/(cols*spacing),200/(rows*spacing));
   texture.offset.set((-100-left*spacing)/(cols*spacing),1-(100-top*spacing)/(rows*spacing));
-
+  // Resizing clears the canvas. Paint and upload the resting floor even when
+  // physics is paused (for example, a direct load at the blog endpoint).
+  update(0);
  }
  function disturb(source:number,px:number,pz:number,strength:number){
   const field=fields[source];if(!field||strength<=0)return;

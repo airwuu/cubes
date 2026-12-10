@@ -68,6 +68,16 @@ prose-content {
     .frame.is-terminal .header {
       font-weight: var(--font-weight-normal);
       letter-spacing: var(--tracking-tight);
+
+      &::before {
+        background: linear-gradient(
+          to right,
+          #ff5f57 0% 33.33%,
+          #febc2e 33.33% 66.67%,
+          #28c840 66.67% 100%
+        );
+        opacity: 1;
+      }
     }
 
     .frame.has-title:not(.is-terminal) .header {

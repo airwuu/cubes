@@ -361,7 +361,8 @@ async function initializePhysics(){
    beforeStep.set(body.handle,{center:new T.Vector3(),linear:new T.Vector3(),angular:new T.Vector3()});
   }
   physicsReady=true;
-  if(reducedMotion.matches){for(let n=0;n<240;n++)world.step();for(const item of items){item.mesh.position.copy(item.body.translation());item.mesh.quaternion.copy(item.body.rotation());item.body.sleep();}}
+  if(reducedMotion.matches||initialView==='blog'){for(let n=0;n<240;n++)world.step();for(const item of items){item.mesh.position.copy(item.body.translation());item.mesh.quaternion.copy(item.body.rotation());item.body.sleep();}}
+  renderer.shadowMap.needsUpdate=true;
   wake();
  })();
  return physicsPromise;
@@ -476,12 +477,12 @@ function applyProgress(value:number){
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
 let clickCandidate:{x:number;y:number;href:string}|null=null;
-renderer.domElement.onpointerdown=e=>{if(e.target!==renderer.domElement)return;if(view!=='home'||transition)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady||progress>0)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointerdown=e=>{if(e.target!==renderer.domElement)return;if(progress===1)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=e=>{
  if(e.target!==renderer.domElement)return;
  point(e);
  if(clickCandidate&&Math.hypot(e.clientX-clickCandidate.x,e.clientY-clickCandidate.y)>7)clickCandidate=null;
- if(!drag&&view==='home'){
+ if(!drag&&progress<1){
   const item=ray.intersectObjects(targets)[0]?.object.userData.item;
   setHoveredGlow(e.pointerType==='touch'?undefined:item?.glow);
   renderer.domElement.style.cursor=ray.intersectObject(tablet,true).length?'pointer':item?'grab':'default';
@@ -559,7 +560,9 @@ function tick(now:number){
   applyProgress(T.MathUtils.lerp(transition.from,transition.to,ease));
   if(t===1){const complete=transition.resolve;transition=null;asciiFloor.resize(camera);complete();}
  }
- const simulate=view==='home'&&progress===0&&physicsReady&&!transition;
+ const simulate=progress<1&&physicsReady;
+ // Keep the held point under the pointer as scrolling moves the camera.
+ if(drag){ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
  const moving=simulate&&(!!drag||items.some(i=>!i.body.isSleeping()));
  if(simulate){atmosphere.update(waveElapsed);asciiFloor.update(waveElapsed);}waveElapsed=0;
  if(moving){
@@ -589,7 +592,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(transition||glowAnimating||(view==='home'&&progress===0&&physicsReady&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
 }
 listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
@@ -598,12 +601,12 @@ listen(document,'visibilitychange',()=>{
 listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();tabletReader.contextLost();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition','tablet-moving');container.dataset.ready='false';window.dispatchEvent(new Event('tablet:unavailable'));}));
 listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';tabletReader.attach();container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
 resize();
-if(initialView==='home')void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
+void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 return {
  attachReader(){tabletReader.attach();updateScreen();wake();},
  detachReader(){tabletReader.detach();updateScreen();},
  getProgress(){return progress;},
- setProgress(value:number){transition?.resolve();transition=null;release();applyProgress(reducedMotion.matches?(value>=.5?1:0):value);wake();},
+ setProgress(value:number){transition?.resolve();transition=null;applyProgress(reducedMotion.matches?(value>=.5?1:0):value);if(progress===1)release();wake();},
  async setView(next:SceneView,animate=true){
   if(disposed)return;
   transition?.resolve();transition=null;release();

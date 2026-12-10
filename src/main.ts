@@ -394,16 +394,22 @@ for(let i=0;i<screenPositions.count;i++)screenUV.setXY(i,screenPositions.getX(i)
 const tabletDisplay=createTabletDisplay(container,()=>{cameraDirty=true;wake();});
 // The display emits its own pixels beneath a glossy, lit glass surface.
 // Specular highlights use the actual window aperture and existing scene lights.
-const screen=new T.Mesh(screenGeometry,new T.MeshPhysicalMaterial({
+const displayMaterial=new T.MeshPhysicalMaterial({
  color:0x030405,roughness:.09,metalness:0,ior:1.5,
  clearcoat:1,clearcoatRoughness:.075,
  emissive:0xffffff,emissiveMap:tabletDisplay.texture,emissiveIntensity:0,
-}));
+});
+// Reader pixels must match the CSS projection, without scene lighting or tone mapping.
+const readerMaterial=new T.MeshBasicMaterial({toneMapped:false});
+// Layer 1 belongs to the hidden window shadow mask; keep the reader separate.
+const readerLayer=2;
+const screen=new T.Mesh<T.ShapeGeometry,T.MeshPhysicalMaterial|T.MeshBasicMaterial>(screenGeometry,displayMaterial);
 screen.rotation.x=-Math.PI/2;screen.position.y=.115;screen.receiveShadow=true;tablet.add(screen);
 const tabletReader=createTabletReader(renderer,container,()=>{updateScreen();cameraDirty=true;wake();});
 function updateScreen(){
- const map=progress===1&&tabletReader.ready?tabletReader.texture:tabletDisplay.texture;
- if(screen.material.emissiveMap!==map){screen.material.emissiveMap=map;screen.material.needsUpdate=true;}
+ readerMaterial.map=tabletReader.texture;
+ screen.material=progress===1&&tabletReader.ready?readerMaterial:displayMaterial;
+ screen.layers.set(screen.material===readerMaterial?readerLayer:0);
 }
 const lens=new T.Mesh(new T.SphereGeometry(.027,12,8),new T.MeshStandardMaterial({color:0x263c50,metalness:.7,roughness:.18}));lens.position.set(0,.125,-3.43);tablet.add(lens);
 // Override the stock RoomEnvironment for every tablet surface. Capture only
@@ -414,8 +420,8 @@ function updateTabletEnvironment(){
  const target=windowPMREM.fromScene(windowLight.reflectionScene,.008,.1,250,{
   position:tabletReflectionProbe,size:256,
  });
- for(const mesh of [chassis,glass,screen,lens]){
-  mesh.material.envMap=target.texture;mesh.material.envMapIntensity=1;mesh.material.needsUpdate=true;
+ for(const material of [chassis.material,glass.material,displayMaterial,lens.material]){
+  material.envMap=target.texture;material.envMapIntensity=1;material.needsUpdate=true;
  }
  tabletEnvironment?.dispose();tabletEnvironment=target;
 }
@@ -459,7 +465,7 @@ function applyProgress(value:number){
  document.documentElement.classList.toggle('tablet-moving',progress<1&&(progress>0||document.documentElement.dataset.view==='blog'));
  document.documentElement.style.setProperty('--journey',String(progress));
  tabletDisplay.update(progress,(9.65*screen.scale.x)/(6.65*screen.scale.y));updateScreen();
- screen.material.emissiveIntensity=T.MathUtils.smoothstep(progress,.015,.1);
+ displayMaterial.emissiveIntensity=T.MathUtils.smoothstep(progress,.015,.1);
  camera.updateMatrixWorld();
  if(progress===0||progress===1)asciiFloor.resize(camera);
 }
@@ -558,7 +564,15 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
  tabletReader.updateGeometry(screen,camera,progress===1);
- composer.render();cameraDirty=false;
+ composer.render();
+ // Composite the native reader after OutputPass, matching the CSS overlay's colors.
+ if(screen.material===readerMaterial){
+  const background=scene.background,autoClear=renderer.autoClear,cameraLayers=camera.layers.mask;
+  scene.background=null;renderer.autoClear=false;camera.layers.set(readerLayer);
+  renderer.clearDepth();renderer.render(scene,camera);
+  camera.layers.mask=cameraLayers;renderer.autoClear=autoClear;scene.background=background;
+ }
+ cameraDirty=false;
  if(fps===24&&painted&&now>warmUntil){
   intervals.push(now-painted);
   if(now-windowStart>=1000){
@@ -601,6 +615,7 @@ return {
  dispose(){
   disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
   world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();
+  (screen.material===readerMaterial?displayMaterial:readerMaterial).dispose();
   scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
   tabletEnvironment?.dispose();windowPMREM.dispose();windowLight.disposeReflections();
   scene.environment?.dispose();glassEnvironment.dispose();renderer.dispose();renderer.domElement.remove();atmosphere.dispose();

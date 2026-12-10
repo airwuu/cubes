@@ -21,6 +21,8 @@ export async function createScene(container: HTMLElement, initialView: SceneView
 const lifetime = new AbortController();
 const listen = (target: EventTarget, event: string, callback: EventListener) => target.addEventListener(event, callback, {signal:lifetime.signal});
 let disposed=false, paused=false, physicsReady=false;
+let resolveFirstFrame:()=>void;
+const ready=new Promise<void>(resolve=>{resolveFirstFrame=resolve;});
 let view:SceneView=initialView;
 let R: typeof import('@dimforge/rapier3d-compat').default;
 let world: R.World;
@@ -580,6 +582,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
   camera.layers.mask=cameraLayers;renderer.autoClear=autoClear;scene.background=background;
  }
  cameraDirty=false;
+ resolveFirstFrame();
  if(fps===24&&painted&&now>warmUntil){
   intervals.push(now-painted);
   if(now-windowStart>=1000){
@@ -603,6 +606,7 @@ listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style
 resize();
 void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 return {
+ ready,
  attachReader(){tabletReader.attach();updateScreen();wake();},
  detachReader(){tabletReader.detach();updateScreen();},
  getProgress(){return progress;},

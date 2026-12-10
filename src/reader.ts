@@ -16,7 +16,7 @@ const root=()=>document.querySelector<HTMLElement>('.reader-scroll');
 function startScene(){
  if(scenePromise)return scenePromise;
  scenePromise=(async()=>{
-  // Let the static page paint before compiling the renderer and physics modules.
+  // Let the loading indicator paint before compiling the scene modules.
   await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
   const {createScene}=await import('./main');
   const container=document.querySelector<HTMLElement>('#scene');
@@ -24,12 +24,13 @@ function startScene(){
   scene=await createScene(container,view());
   scene.attachReader();
   await scene.setView(view(),false);
+  await scene.ready;
   container.dataset.ready='true';
  })().catch(error=>{
   console.error('The interactive scene is unavailable; the static site remains usable.',error);
   document.querySelector('#scene canvas')?.remove();
   document.documentElement.classList.remove('scene-transition');
- });
+ }).finally(()=>document.documentElement.classList.remove('scene-loading'));
  return scenePromise;
 }
 

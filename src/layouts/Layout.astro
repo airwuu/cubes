@@ -26,10 +26,28 @@ const structured=published ? { '@context':'https://schema.org','@type':'BlogPost
 {structured && <script type="application/ld+json" set:html={JSON.stringify(structured).replace(/</g,'\\u003c')}/>}
 <script is:inline>
 try { document.documentElement.dataset.theme=localStorage.getItem('journal-theme')==='light'?'light':'dark'; } catch { document.documentElement.dataset.theme='dark'; }
+if (!window.__sceneStartup) {
+  window.__sceneStartup = true;
+  document.documentElement.classList.add('scene-loading');
+  // Keep the static site accessible if the scene module cannot load.
+  window.setTimeout(() => document.documentElement.classList.remove('scene-loading'), 15000);
+}
 </script>
+<style is:inline>
+.scene-loader{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#343638;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s ease,visibility 0s .3s}
+.scene-loading .scene-loader{opacity:1;visibility:visible;pointer-events:auto;transition:none}
+.scene-loader-dots{display:flex;align-items:center;gap:9px;height:24px}
+.scene-loader-dots i{display:block;width:8px;height:8px;border-radius:50%;background:#d8d2c8;opacity:.3}
+.scene-loading .scene-loader-dots i{animation:scene-dot-bounce 1.2s ease-in-out infinite}
+.scene-loading .scene-loader-dots i:nth-child(2){animation-delay:.2s}.scene-loading .scene-loader-dots i:nth-child(3){animation-delay:.4s}
+@keyframes scene-dot-bounce{0%,40%,100%{transform:translateY(0);opacity:.3}20%{transform:translateY(-8px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.scene-loader{transition:none}.scene-loading .scene-loader-dots i{animation:none}}
+@media print{.scene-loader{display:none}}
+</style>
 <ClientRouter />
 </head>
 <body>
+<div class="scene-loader" role="status" aria-label="Loading scene" transition:persist="scene-loader"><div class="scene-loader-dots" aria-hidden="true"><i></i><i></i><i></i></div></div>
 <a class="skip-link" href="#content">Skip to content</a>
 <div id="scene" transition:persist="scene" aria-hidden="true"></div>
 {home ? <><main id="content" class="home-content"><h1 class="sr-only">Aaron Wu — airwu.dev</h1><Dock /></main></> :

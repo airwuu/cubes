@@ -13,7 +13,7 @@ test('initializing and resizing a static floor paints and uploads it without a p
   const originalDocument = globalThis.document;
   const fills = [];
   const context = {
-    fillRect(x, y, width, height) { fills.push({ color: this.fillStyle, width, height }); },
+    fillRect(_x, _y, width, height) { fills.push({ color: this.fillStyle, width, height }); },
     fillText() { assert.fail('A resting floor should have no wave glyphs'); },
   };
   const canvas = { width: 300, height: 150, getContext: () => context };

@@ -23,3 +23,12 @@ physics and waves settle, and while the page is hidden. Visual settings stay the
 same; physics and wave simulation retain their 60 Hz fixed steps.
 
 On localhost, use `?fps=24` or `?fps=15` to force a rate for comparison.
+
+## Atmosphere
+
+Warm directional sunlight preserves the original angle. Sparse shader-animated
+ dust uses one shared points mesh without shadows; its clock advances only on
+existing scene frames and pauses when the scene sleeps. Fine monochrome grain
+is generated once as a static, pointer-transparent overlay. Neither effect adds
+an animation loop or postprocessing target. Dust count, opacity, and grain
+opacity are grouped in `src/atmosphere.ts`.

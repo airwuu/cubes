@@ -10,9 +10,11 @@ import './style.css';
 import { createAsciiFloor } from './ascii-floor';
 import { cubeDrops } from './drop-config';
 import { createPlants } from './plants';
+import { createAtmosphere } from './atmosphere';
+import { addWindowLight } from './window-light';
 await R.init();
 const renderer = new T.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
 document.querySelector('#scene')!.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#343638');
 const pmrem=new T.PMREMGenerator(renderer);const room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();scene.environmentIntensity=.22;
@@ -44,34 +46,38 @@ function softReflection(width:number,height:number,position:T.Vector3,color:numb
 }
 // The camera looks down from +Z: horizontal glass reflects sources above -Z.
 // Saturated cores survive the glass's weak near-normal Fresnel reflection.
-softReflection(5,8,new T.Vector3(-3,8,-4),0xff268e,9);
-softReflection(5,8,new T.Vector3(7,8,-4),0x19cfff,8);
-softReflection(4,5,new T.Vector3(0,6,-7),0x9250ff,6);
+softReflection(5,8,new T.Vector3(-3,8,-4),0xffb7d3,3);
+softReflection(5,8,new T.Vector3(7,8,-4),0xaddfff,2.5);
+softReflection(4,5,new T.Vector3(0,6,-7),0xc4b5ed,2);
 const glassEnvironment=pmrem.fromScene(glassStudio,.025).texture;
 softTexture.dispose();
 glassStudio.traverse(object=>{if(object instanceof T.Mesh){object.geometry.dispose();object.material.dispose();}});pmrem.dispose();
 
 const camera=new T.PerspectiveCamera(32,1,.1,100);camera.position.set(0,18,7);camera.lookAt(0,0,0);
 scene.add(new T.HemisphereLight(0xe4e7eb,0x292827,.3));
-const light=new T.DirectionalLight(0xffce95,3.2);
-light.position.set(-8,4,2);
+const light=new T.DirectionalLight(0xffe5c4,3.5);
+// Move the sun back along the same direction to include the extended wall.
+light.position.set(-64,32,16);
 light.castShadow=true;
 light.shadow.mapSize.set(2048,2048);
-// A tight depth range and small bias preserve shadows from the short bases.
-Object.assign(light.shadow.camera,{left:-10,right:10,top:8,bottom:-8,near:.5,far:30});
+// Cover the surrounding floor as well as the window; otherwise the shadow
+// frustum boundary looks like the wall ends and sunlight leaks around it.
+Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:160});
 light.shadow.camera.updateProjectionMatrix();
 light.shadow.bias=-.0001;
 light.shadow.normalBias=.008;
-light.shadow.radius=2;
+light.shadow.radius=1;
 scene.add(light);
+addWindowLight(scene,light);
 const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
 scene.add(createPlants());
 const rim=new T.DirectionalLight(0xc4d2eb,.2);rim.position.set(4,5,-6);scene.add(rim);
-const warm=new T.PointLight(0xffd9b0,3,18,2);warm.position.set(-5,3,2);scene.add(warm);
+const warm=new T.PointLight(0xffe5c4,.45,18,2);warm.position.set(-5,3,2);scene.add(warm);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.22,.12,2));
+composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.12,.12,2));
 composer.addPass(new OutputPass());
+const atmosphere=createAtmosphere(scene);
 const world=new R.World({x:0,y:-9.81,z:0});const groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
 for(const [x,z,hx,hz] of [[-6,0,.2,6],[6,0,.2,6],[0,-4,6,.2],[0,4,6,.2]])world.createCollider(R.ColliderDesc.cuboid(hx,4,hz).setTranslation(x,2,z));
 const baseGradients=[
@@ -309,6 +315,7 @@ function tick(now:number){
  const dt=Math.min((now-last)/1000,.1);last=now;acc=Math.min(acc+dt,.1);waveElapsed=Math.min(waveElapsed+dt,.1);
  if(painted&&now<nextPaint-1){frame=requestAnimationFrame(tick);return;}
  const moving=!!drag||items.some(i=>!i.body.isSleeping());
+ atmosphere.update(waveElapsed);
  asciiFloor.update(waveElapsed);waveElapsed=0;
  if(moving){
 while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items){const state=beforeStep.get(body.handle)!;state.center.copy(body.worldCom());state.linear.copy(body.linvel());state.angular.copy(body.angvel());}world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}

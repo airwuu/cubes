@@ -12,6 +12,10 @@ import { cubeDrops } from './drop-config';
 import { createPlants } from './plants';
 import { createAtmosphere } from './atmosphere';
 import { addWindowLight } from './window-light';
+import { createTabletDisplay } from './tablet-display';
+import { createTabletReader } from './tablet-reader';
+import { tabletPlacement } from './tablet-placement';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 export type SceneView = 'home' | 'blog';
 export async function createScene(container: HTMLElement, initialView: SceneView) {
 const lifetime = new AbortController();
@@ -88,7 +92,7 @@ light.shadow.bias=-.0001;
 light.shadow.normalBias=.004;
 light.shadow.radius=1;
 scene.add(light);
-addWindowLight(scene,light);
+const windowLight=addWindowLight(scene,light);
 const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
 scene.add(createPlants());
 const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add(rim);
@@ -375,47 +379,96 @@ function tabletSlab(width:number,height:number,depth:number,radius:number){
  const geometry=new T.ExtrudeGeometry(tabletOutline(width,height,radius),{depth,bevelEnabled:false,curveSegments:12});
  geometry.rotateX(-Math.PI/2);geometry.translate(0,-depth/2,0);return geometry;
 }
-const tablet=new T.Group();tablet.rotation.y=T.MathUtils.degToRad(-7);scene.add(tablet);
+const tablet=new T.Group();scene.add(tablet);
+let tabletLayoutKey='';
+const tabletReflectionProbe=new T.Vector3();
+RectAreaLightUniformsLib.init();
+const tabletFill=new T.RectAreaLight(0xfff0df,2.4,4.8,2.65);scene.add(tabletFill);
+const tabletFillHome=new T.Vector3(),tabletFillSide=new T.Vector3();
 const chassis=new T.Mesh(tabletSlab(10,7,.18,.3),new T.MeshStandardMaterial({color:0x303538,roughness:.32,metalness:.8}));chassis.castShadow=true;tablet.add(chassis);
-const glass=new T.Mesh(tabletSlab(9.94,6.94,.025,.28),new T.MeshStandardMaterial({color:0x080c10,roughness:.17,metalness:.25}));glass.position.y=.1;tablet.add(glass);
-const screen=new T.Mesh(new T.ShapeGeometry(tabletOutline(9.65,6.65,.16)),new T.MeshBasicMaterial({color:0x101619}));screen.rotation.x=-Math.PI/2;screen.position.y=.115;tablet.add(screen);
+const glass=new T.Mesh(tabletSlab(9.94,6.94,.025,.28),new T.MeshPhysicalMaterial({color:0x080c10,roughness:.095,metalness:0,ior:1.5,clearcoat:1,clearcoatRoughness:.075}));glass.position.y=.1;glass.receiveShadow=true;tablet.add(glass);
+const screenGeometry=new T.ShapeGeometry(tabletOutline(9.65,6.65,.16));
+// ShapeGeometry's default UVs are world coordinates; map the complete display to the bezel.
+const screenPositions=screenGeometry.getAttribute('position'),screenUV=screenGeometry.getAttribute('uv');
+for(let i=0;i<screenPositions.count;i++)screenUV.setXY(i,screenPositions.getX(i)/9.65+.5,screenPositions.getY(i)/6.65+.5);
+const tabletDisplay=createTabletDisplay(container,()=>{cameraDirty=true;wake();});
+// The display emits its own pixels beneath a glossy, lit glass surface.
+// Specular highlights use the actual window aperture and existing scene lights.
+const screen=new T.Mesh(screenGeometry,new T.MeshPhysicalMaterial({
+ color:0x030405,roughness:.09,metalness:0,ior:1.5,
+ clearcoat:1,clearcoatRoughness:.075,
+ emissive:0xffffff,emissiveMap:tabletDisplay.texture,emissiveIntensity:0,
+}));
+screen.rotation.x=-Math.PI/2;screen.position.y=.115;screen.receiveShadow=true;tablet.add(screen);
+const tabletReader=createTabletReader(renderer,container,()=>{updateScreen();cameraDirty=true;wake();});
+function updateScreen(){
+ const map=progress===1&&tabletReader.ready?tabletReader.texture:tabletDisplay.texture;
+ if(screen.material.emissiveMap!==map){screen.material.emissiveMap=map;screen.material.needsUpdate=true;}
+}
 const lens=new T.Mesh(new T.SphereGeometry(.027,12,8),new T.MeshStandardMaterial({color:0x263c50,metalness:.7,roughness:.18}));lens.position.set(0,.125,-3.43);tablet.add(lens);
+// Override the stock RoomEnvironment for every tablet surface. Capture only
+// at layout changes, from the tablet's position, so the aperture stays aligned.
+const windowPMREM=new T.PMREMGenerator(renderer);
+let tabletEnvironment:T.WebGLRenderTarget|undefined;
+function updateTabletEnvironment(){
+ const target=windowPMREM.fromScene(windowLight.reflectionScene,.008,.1,250,{
+  position:tabletReflectionProbe,size:256,
+ });
+ for(const mesh of [chassis,glass,screen,lens]){
+  mesh.material.envMap=target.texture;mesh.material.envMapIntensity=1;mesh.material.needsUpdate=true;
+ }
+ tabletEnvironment?.dispose();tabletEnvironment=target;
+}
 function pose(target:SceneView){
  const aspect=innerWidth/innerHeight,scale=Math.max(1,1.5/aspect);
  const home=new T.PerspectiveCamera(camera.fov,aspect,.1,100);
  home.position.set(0,18*scale,7*scale);home.lookAt(0,0,0);home.updateMatrixWorld();
- // Project a point near the viewport bottom onto the tablet plane.
- const edgeRay=new T.Raycaster();edgeRay.setFromCamera(new T.Vector2(0,-.86),home);
- const edge=new T.Vector3();edgeRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-.3),edge);
- tablet.position.set(0,.3,edge.z+3.5*Math.cos(tablet.rotation.y));
  const mobile=innerWidth<=700;
  const frameWidth=mobile?innerWidth-12:Math.min(1060,innerWidth-100);
  const frameHeight=innerHeight-(mobile?12:80);
  const width=7*frameWidth/frameHeight;
+ const layoutKey=`${innerWidth}:${innerHeight}`;
+ if(tabletLayoutKey!==layoutKey){
+  const placement=tabletPlacement(home,width);
+  tablet.position.copy(placement.position);tablet.quaternion.copy(placement.rotation);
+  tabletReflectionProbe.copy(placement.reflectionPoint).applyQuaternion(tablet.quaternion).add(tablet.position);
+  tabletFillHome.copy(placement.fillPosition);
+  tabletFillSide.set(-Math.max(12,width*1.6),0,0).applyQuaternion(tablet.quaternion);
+  tabletFill.width=Math.min(6,width*.84);
+  tabletLayoutKey=layoutKey;
+ }
  chassis.scale.x=width/10;glass.scale.x=width/10;
  const inset=(mobile?9:18)*7/frameHeight;
  screen.scale.set((width-2*inset)/9.65,(7-2*inset)/6.65,1);
  if(target==='home')return {position:home.position.clone(),rotation:home.quaternion.clone()};
  const distance=7/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))*(frameHeight/innerHeight));
- const dummy=new T.PerspectiveCamera();dummy.position.set(0,tablet.position.y+.115+distance,tablet.position.z);dummy.up.set(0,0,-1).applyQuaternion(tablet.quaternion);dummy.lookAt(tablet.position);
+ const dummy=new T.PerspectiveCamera();
+ const screenCenter=new T.Vector3(0,.115,0).applyQuaternion(tablet.quaternion).add(tablet.position);
+ dummy.position.copy(new T.Vector3(0,distance,0).applyQuaternion(tablet.quaternion).add(screenCenter));
+ dummy.up.set(0,0,-1).applyQuaternion(tablet.quaternion);dummy.lookAt(screenCenter);
  return {position:dummy.position.clone(),rotation:dummy.quaternion.clone()};
 }
 function applyProgress(value:number){
  cameraDirty=true;
  progress=T.MathUtils.clamp(value,0,1);
  const from=pose('home'),to=pose('blog'),ease=progress*progress*(3-2*progress);
+ // Sweep the reflection off the glass before the blog opens; reverse on return.
+ tabletFill.position.copy(tabletFillHome).addScaledVector(tabletFillSide,T.MathUtils.smoothstep(progress,.05,.85));
+ tabletFill.lookAt(tabletReflectionProbe);
  camera.position.lerpVectors(from.position,to.position,ease);camera.quaternion.slerpQuaternions(from.rotation,to.rotation,ease);
  document.documentElement.classList.toggle('tablet-moving',progress<1&&(progress>0||document.documentElement.dataset.view==='blog'));
  document.documentElement.style.setProperty('--journey',String(progress));
- screen.material.color.setHex(progress===1?0x202325:0x101619);
+ tabletDisplay.update(progress,(9.65*screen.scale.x)/(6.65*screen.scale.y));updateScreen();
+ screen.material.emissiveIntensity=T.MathUtils.smoothstep(progress,.015,.1);
  camera.updateMatrixWorld();
  if(progress===0||progress===1)asciiFloor.resize(camera);
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
 let clickCandidate:{x:number;y:number;href:string}|null=null;
-renderer.domElement.onpointerdown=e=>{if(view!=='home'||transition)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady||progress>0)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointerdown=e=>{if(e.target!==renderer.domElement)return;if(view!=='home'||transition)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady||progress>0)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=e=>{
+ if(e.target!==renderer.domElement)return;
  point(e);
  if(clickCandidate&&Math.hypot(e.clientX-clickCandidate.x,e.clientY-clickCandidate.y)>7)clickCandidate=null;
  if(!drag&&view==='home'){
@@ -436,7 +489,7 @@ renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercap
 
 function resize(){
  renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
- applyProgress(progress);
+ applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
  asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
 }
 listen(window,'resize',resize);
@@ -504,6 +557,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
+ tabletReader.updateGeometry(screen,camera,progress===1);
  composer.render();cameraDirty=false;
  if(fps===24&&painted&&now>warmUntil){
   intervals.push(now-painted);
@@ -523,11 +577,13 @@ listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
  else wake();
 });
-listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition','tablet-moving');container.dataset.ready='false';window.dispatchEvent(new Event('tablet:unavailable'));}));
-listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
+listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();tabletReader.contextLost();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition','tablet-moving');container.dataset.ready='false';window.dispatchEvent(new Event('tablet:unavailable'));}));
+listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';tabletReader.attach();container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
 resize();
 if(initialView==='home')void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 return {
+ attachReader(){tabletReader.attach();updateScreen();wake();},
+ detachReader(){tabletReader.detach();updateScreen();},
  getProgress(){return progress;},
  setProgress(value:number){transition?.resolve();transition=null;release();applyProgress(reducedMotion.matches?(value>=.5?1:0):value);wake();},
  async setView(next:SceneView,animate=true){
@@ -544,8 +600,9 @@ return {
  resize,
  dispose(){
   disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
-  world?.free();composer.dispose();bloom.dispose();
+  world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();
   scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
+  tabletEnvironment?.dispose();windowPMREM.dispose();windowLight.disposeReflections();
   scene.environment?.dispose();glassEnvironment.dispose();renderer.dispose();renderer.domElement.remove();atmosphere.dispose();
  },
 };

@@ -44,4 +44,16 @@ export function addWindowLight(scene:T.Scene,sun:T.DirectionalLight){
  mask.castShadow=true;
  mask.layers.set(1);sun.shadow.camera.layers.enable(1);
  scene.add(mask);
+ // Reflection-only view of the same aperture. The dark frame uses the exact
+ // shadow geometry; daylight behind it is the only bright source in this map.
+ const reflectionScene=new T.Scene();reflectionScene.background=new T.Color(0x080a0c);
+ const reflectionWindow=new T.Group();reflectionWindow.position.copy(mask.position);reflectionWindow.quaternion.copy(mask.quaternion);
+ const frameMaterial=new T.MeshBasicMaterial({color:0x080a0c,side:T.DoubleSide});
+ reflectionWindow.add(new T.Mesh(geometry,frameMaterial));
+ const daylight=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({color:new T.Color(0xfff0da).multiplyScalar(3),side:T.DoubleSide}));
+ daylight.position.z=-.03;reflectionWindow.add(daylight);reflectionScene.add(reflectionWindow);
+ return {
+  reflectionScene,
+  disposeReflections(){frameMaterial.dispose();daylight.geometry.dispose();daylight.material.dispose();},
+ };
 }

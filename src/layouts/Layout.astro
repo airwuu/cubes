@@ -28,8 +28,7 @@ const structured=published ? { '@context':'https://schema.org','@type':'BlogPost
 <a class="skip-link" href="#content">Skip to content</a>
 <div id="scene" transition:persist="scene" aria-hidden="true"></div>
 {home ? <><main id="content" class="home-content"><h1 class="sr-only">Aaron Wu — airwu.dev</h1><Dock /></main></> :
-<div class="tablet-frame">
-  <div class="tablet-camera" aria-hidden="true"></div>
+<div class="reader-page">
   <div class="tablet-screen">
     <header class="reader-bar"><a href="/" class="home-link" aria-label="Return to the scene">airwu<span>.dev</span></a><a href="/blog/">All posts</a><a href="/rss.xml" data-astro-reload class="rss-link">RSS</a></header>
     <main id="content" class="reader-scroll" tabindex="-1"><div class="reader-inner"><slot /></div><footer class="reader-footer"><span>Written by airwu.</span><a href="/">Back to the scene</a></footer></main>

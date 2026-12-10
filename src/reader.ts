@@ -21,6 +21,7 @@ function startScene(){
   const container=document.querySelector<HTMLElement>('#scene');
   if(!container)return;
   scene=await createScene(container,view());
+  scene.attachReader();
   await scene.setView(view(),false);
   container.dataset.ready='true';
  })().catch(error=>{
@@ -88,7 +89,7 @@ document.addEventListener('astro:before-preparation',event=>{
 });
 document.addEventListener('astro:before-swap',event=>{
  const e=event as TransitionBeforeSwapEvent;
- cleanupReader();
+ cleanupReader();scene?.detachReader();
  if(scene&&e.newDocument.documentElement.dataset.view!==document.documentElement.dataset.view&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
   e.newDocument.documentElement.classList.add('scene-transition');
  }
@@ -99,6 +100,7 @@ document.addEventListener('astro:page-load',()=>{
  initializeReader();
  if(navigation>0&&!location.hash)document.querySelector<HTMLElement>('h1[tabindex]')?.focus({preventScroll:true});
  void startScene().then(async()=>{
+  scene?.attachReader();
   await scene?.setView(view());
   if(token===navigation)document.documentElement.classList.remove('scene-transition');
  });
@@ -142,7 +144,7 @@ function scrub(delta:number){
   cancelAnimationFrame(journeyFrame);
   scrollTarget=undefined;scene.setProgress(delta>0?1:0);void finishJourney();return true;
  }
- scrollTarget=Math.max(0,Math.min(1,(scrollTarget??current)+delta/850));
+ scrollTarget=Math.max(0,Math.min(1,(scrollTarget??current)+delta/1200));
  if(alreadyScrolling)return true;
  let previous=performance.now();
  const step=(now:number)=>{
@@ -166,7 +168,7 @@ function openTablet(){
  cancelAnimationFrame(journeyFrame);scrollTarget=undefined;
  const from=scene.getProgress(),start=performance.now();
  const step=(now:number)=>{
-  const t=Math.min(1,(now-start)/850),ease=t*t*(3-2*t);
+  const t=Math.min(1,(now-start)/2200),ease=t*t*(3-2*t);
   scene!.setProgress(from+(1-from)*ease);
   if(t<1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)journeyFrame=requestAnimationFrame(step);
   else {scene!.setProgress(1);void finishJourney();}
@@ -202,3 +204,6 @@ document.addEventListener('keydown',event=>{
  }
 });
 document.addEventListener('astro:before-preparation',()=>{cancelAnimationFrame(journeyFrame);scrollTarget=undefined;upwardIntent=0;});
+
+window.addEventListener('beforeprint',()=>scene?.detachReader());
+window.addEventListener('afterprint',()=>scene?.attachReader());

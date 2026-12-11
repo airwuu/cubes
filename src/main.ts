@@ -139,12 +139,12 @@ githubContext.globalCompositeOperation='destination-out';
 githubContext.fill(new Path2D('M4.5 2.5 L10 6.5 L5 9.5 Z M19.5 2.5 L14 6.5 L19 9.5 Z'));
 const githubPixels=githubContext.getImageData(0,0,16,16).data;
 const githubPattern=Array.from({length:16},(_,y)=>Array.from({length:16},(_,x)=>githubPixels[(y*16+x)*4+3]>=100?'1':'0').join(''));
-const iconPatterns=[
- githubPattern,
- ['000000000000','011111111110','110000000011','101000000101','100100001001','100010010001','100001100001','100000000001','100000000001','110000000011','011111111110','000000000000'],
- ['111111000000','111111110000','000001111000','000000011100','111100001110','111110000110','000111000011','000011100011','110001100011','111001100011','111000000000','000000000000'],
- ['110000000000','110000000000','000000000000','110011011100','110011111110','110011100110','110011000110','110011000110','110011000110','110011000110','110011000110','000000000000'],
-];
+const iconPatterns={
+ github: githubPattern,
+ email: ['000000000000','011111111110','110000000011','101000000101','100100001001','100010010001','100001100001','100000000001','100000000001','110000000011','011111111110','000000000000'],
+ rss: ['111111000000','111111110000','000001111000','000000011100','111100001110','111110000110','000111000011','000011100011','110001100011','111001100011','111000000000','000000000000'],
+ linkedin: ['110000000000','110000000000','000000000000','110011011100','110011111110','110011100110','110011000110','110011000110','110011000110','110011000110','110011000110','000000000000'],
+};
 const items:{mesh:T.Group,body:R.RigidBody}[]=[];const targets:T.Object3D[]=[];
 // A superellipse gives continuously curved sides instead of a rounded rectangle.
 function capsuleHalf(upper:boolean){
@@ -299,12 +299,13 @@ function cubePosition(index:number):[number,number,number]{
  return [(index%3-1)*1.95,position[1],(Math.floor(index/3)-1)*1.95-.65];
 }
 for(let i=0;i<cubeDrops.length;i++){
+ const drop=cubeDrops[i];
  const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass);shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
  base.castShadow=true;base.receiveShadow=true;g.add(base);targets.push(base);
  // A complete 18 × 18 matrix sits on the opaque base, beneath the glass.
  // Unlit dots remain visible; the letter is just the illuminated subset.
- const pattern=i<5?patterns[i].split('/'):iconPatterns[i-5];
+ const pattern=drop.icon?iconPatterns[drop.icon]:patterns[i].split('/');
  const isLit=(row:number,col:number)=>{
   const y=i<5?Math.floor(row/2)-1:row-Math.floor((18-pattern.length)/2),x=i<5?Math.floor(col/2)-2:col-Math.floor((18-pattern[0].length)/2);
   return y>=0&&y<pattern.length&&x>=0&&x<pattern[0].length&&pattern[y][x]==='1';
@@ -345,7 +346,6 @@ for(let i=0;i<cubeDrops.length;i++){
   }
  }
  g.add(litDots,unlitDots);
- const drop=cubeDrops[i];
  const [rx,ry,rz]=drop.rotationDegrees.map(T.MathUtils.degToRad);
  g.position.set(...cubePosition(i));
  if(portraitCubes)g.rotation.y=portraitCubeYaw(i);

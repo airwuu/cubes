@@ -17,6 +17,7 @@ import { createTabletReader } from './tablet-reader';
 import { tabletPlacement } from './tablet-placement';
 import { createStickyNote } from './sticky-note';
 import { createApplePencil } from './apple-pencil';
+import { createTableLamp } from './table-lamp';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 export type SceneView = 'home' | 'blog';
 export async function createScene(container: HTMLElement, initialView: SceneView) {
@@ -289,9 +290,10 @@ function updateIconGlows(now:number){
  }
  return active;
 }
-let sharedGlass:T.MeshPhysicalMaterial|undefined;
+const sharedGlass=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:.012,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8});
+const tableLamp=createTableLamp(sharedGlass);scene.add(tableLamp.object);
 for(let i=0;i<cubeDrops.length;i++){
- const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass??=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:.012,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8}));shell.castShadow=false;g.add(shell);targets.push(shell);
+ const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass);shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
  base.castShadow=true;base.receiveShadow=true;g.add(base);targets.push(base);
  // A complete 18 × 18 matrix sits on the opaque base, beneath the glass.
@@ -372,7 +374,7 @@ async function initializePhysics(){
   if(reducedMotion.matches||initialView==='blog'){for(let n=0;n<240;n++)world.step();for(const item of items){item.mesh.position.copy(item.body.translation());item.mesh.quaternion.copy(item.body.rotation());item.body.sleep();}}
   renderer.shadowMap.needsUpdate=true;
   wake();
- })();
+ })().catch(error=>{physicsPromise=undefined;throw error;});
  return physicsPromise;
 }
 // A physical tablet at the front of the room, with its far edge visible in the hero.
@@ -465,6 +467,10 @@ function pose(target:SceneView){
   // Anchor the desk prop in the lower-left hero, just above the tablet.
   const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,-.77),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
+  // Keep the lamp in the upper-right hero, above the LinkedIn drop zone.
+  noteRay.setFromCamera(new T.Vector2(.40,.72),home);
+  noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-1.15),tableLamp.object.position);
+  tableLamp.object.position.y=-.1;
   tabletReflectionProbe.copy(placement.reflectionPoint).applyQuaternion(tablet.quaternion).add(tablet.position);
   tabletFillHome.copy(placement.fillPosition);
   tabletFillSide.set(-Math.max(12,width*1.6),0,0).applyQuaternion(tablet.quaternion);
@@ -506,7 +512,7 @@ function updateTabletDisplay(){
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
 let clickCandidate:{x:number;y:number;href:string}|null=null;
-renderer.domElement.onpointerdown=e=>{if(e.target!==renderer.domElement)return;if(progress===1)return;point(e);if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
+renderer.domElement.onpointerdown=e=>{if(e.target!==renderer.domElement)return;if(progress===1)return;point(e);if(ray.intersectObject(tableLamp.powerButton,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#lamp'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(ray.intersectObject(tablet,true).length){clickCandidate={x:e.clientX,y:e.clientY,href:'#tablet'};renderer.domElement.setPointerCapture(e.pointerId);return;}if(!physicsReady)return;const pick=ray.intersectObjects(targets)[0];if(!pick)return;const item=pick.object.userData.item;clickCandidate=item.href?{x:e.clientX,y:e.clientY,href:item.href}:null;drag={body:item.body,local:item.mesh.worldToLocal(pick.point.clone())};plane.constant=-Math.max(.8,pick.point.y);point(e);wake();renderer.domElement.setPointerCapture(e.pointerId);renderer.domElement.style.cursor='grabbing';};
 renderer.domElement.onpointermove=e=>{
  if(e.target!==renderer.domElement)return;
  point(e);
@@ -514,16 +520,18 @@ renderer.domElement.onpointermove=e=>{
  if(!drag&&progress<1){
   const item=ray.intersectObjects(targets)[0]?.object.userData.item;
   const overTablet=ray.intersectObject(tablet,true).length>0;
+  const overLamp=ray.intersectObject(tableLamp.powerButton,true).length>0;
   setTabletHovered(e.pointerType!=='touch'&&progress===0&&overTablet);
   setHoveredGlow(e.pointerType==='touch'?undefined:item?.glow);
-  renderer.domElement.style.cursor=overTablet?'pointer':item?'grab':'default';
-  renderer.domElement.title=item?.href?`${item.label} — click to open, drag to play`:'';
+  renderer.domElement.style.cursor=overTablet||overLamp?'pointer':item?'grab':'default';
+  renderer.domElement.title=overLamp?'Toggle lamp power':item?.href?`${item.label} — click to open, drag to play`:'';
  }
 };
 function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);setTabletHovered(false);renderer.domElement.style.cursor='default';}
 renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);setTabletHovered(false);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
 renderer.domElement.onpointerup=()=>{
  const href=clickCandidate?.href;release();
+ if(href==='#lamp'){tableLamp.toggle(!reducedMotion.matches);wake();return;}
  if(href==='#tablet'){window.dispatchEvent(new Event('tablet:open'));return;}
  if(href){if(href.startsWith('https:'))window.open(href,'_blank','noopener,noreferrer');else location.assign(href);}
 };
@@ -630,6 +638,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
+ const lampAnimating=tableLamp.update(now);
  if(tabletHoverFade){
   const t=reducedMotion.matches?1:Math.min(1,(now-tabletHoverFade.start)/600);
   const ease=t*t*t*(t*(t*6-15)+10);
@@ -660,7 +669,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(transition||glowAnimating||tabletHoverFade||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||lampAnimating||tabletHoverFade||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
 }
 listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
@@ -668,8 +677,9 @@ listen(document,'visibilitychange',()=>{
 });
 listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefault();tabletReader.contextLost();if(frame!==null)cancelAnimationFrame(frame);frame=null;renderer.domElement.style.opacity='0';transition?.resolve();transition=null;document.documentElement.classList.remove('scene-transition','tablet-moving');container.dataset.ready='false';window.dispatchEvent(new Event('tablet:unavailable'));}));
 listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';tabletReader.attach();container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
+// Finish physics setup before the first visible frame starts the drop.
+await initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 resize();
-void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
 // Direct blog visits have never drawn the wide scene. Warm it after the first
 // readable frame, rather than deferring that first-use work until the exit.
 if(initialView==='blog')void ready.then(()=>{

@@ -10,6 +10,7 @@ import { headingAnchors } from './src/lib/heading-anchors';
 export default defineConfig({
   site: 'https://airwu.dev',
   output: 'static',
+  devToolbar: { enabled: false },
   prefetch: { prefetchAll: false },
   compressHTML: true,
   image: { service: passthroughImageService() },

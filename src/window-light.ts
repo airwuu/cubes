@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { renderSettings } from './render-config';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // An upright sash window projects through the existing sun shadow map. Local
@@ -46,14 +47,17 @@ export function addWindowLight(scene:T.Scene,sun:T.DirectionalLight){
  scene.add(mask);
  // Reflection-only view of the same aperture. The dark frame uses the exact
  // shadow geometry; daylight behind it is the only bright source in this map.
- const reflectionScene=new T.Scene();reflectionScene.background=new T.Color(0x080a0c);
+ const reflectionScene=new T.Scene();reflectionScene.background=new T.Color(0x45494e);
  const reflectionWindow=new T.Group();reflectionWindow.position.copy(mask.position);reflectionWindow.quaternion.copy(mask.quaternion);
  const frameMaterial=new T.MeshBasicMaterial({color:0x080a0c,side:T.DoubleSide});
  reflectionWindow.add(new T.Mesh(geometry,frameMaterial));
- const daylight=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({color:new T.Color(0xfff0da).multiplyScalar(3),side:T.DoubleSide}));
+ const daylight=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({color:new T.Color(renderSettings.windowReflection.color).multiplyScalar(renderSettings.windowReflection.intensity),side:T.DoubleSide}));
  daylight.position.z=-.03;reflectionWindow.add(daylight);reflectionScene.add(reflectionWindow);
+ // A broad neutral bounce card is shared by every environment capture.
+ const fill=new T.Mesh(new T.PlaneGeometry(12,8),new T.MeshBasicMaterial({color:new T.Color(0xe5eaf0).multiplyScalar(.65),side:T.DoubleSide}));
+ fill.position.set(8,10,-4);fill.lookAt(0,0,0);reflectionScene.add(fill);
  return {
   reflectionScene,
-  disposeReflections(){frameMaterial.dispose();daylight.geometry.dispose();daylight.material.dispose();},
+  disposeReflections(){fill.geometry.dispose();fill.material.dispose();frameMaterial.dispose();daylight.geometry.dispose();daylight.material.dispose();},
  };
 }

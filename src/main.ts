@@ -1,7 +1,10 @@
 import * as T from 'three';
 import githubSvg from './assets/icons/github.svg?raw';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { renderSettings } from './render-config';
+import { createContactShadows } from './contact-shadows';
+import { createDeskDetail } from './surface-detail';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -35,6 +38,8 @@ let R: typeof import('@dimforge/rapier3d-compat').default;
 let world: R.World;
 let groundCollider: R.Collider;
 let physicsPromise:Promise<void>|undefined;
+const debugRendering=(location.hostname==='localhost'||location.hostname==='127.0.0.1')&&new URLSearchParams(location.search).has('renderStats');
+let renderedFrames=0;
 const device=navigator as Navigator & {deviceMemory?:number,connection?:{saveData?:boolean}};
 let lowPower=device.connection?.saveData===true || (device.hardwareConcurrency>0&&device.hardwareConcurrency<=4) || (device.deviceMemory!==undefined&&device.deviceMemory<=4);
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -42,74 +47,63 @@ let progress=initialView==='home'?0:1;
 let cameraDirty=true;
 let transition:{start:number;from:number;to:number;resolve:()=>void}|null=null;
 
+const quality=()=>lowPower?renderSettings.lowPower:renderSettings.standard;
 const renderer = new T.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,lowPower?1:2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
+renderer.setPixelRatio(Math.min(devicePixelRatio,quality().pixelRatio));
+renderer.transmissionResolutionScale=quality().transmissionScale;
+renderer.info.autoReset=false;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
+renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=renderSettings.exposure;
 container.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color('#343638');
-const pmrem=new T.PMREMGenerator(renderer);const room=new RoomEnvironment();scene.environment=pmrem.fromScene(room,.04).texture;room.dispose();scene.environmentIntensity=.22;
-// Broad studio strips create readable curved reflections instead of small,
-// overexposed point highlights. The dark room leaves contrast between strips.
-const glassStudio=new T.Scene();
-glassStudio.background=new T.Color(0x10141b);
-function reflectionPanel(width:number,height:number,position:T.Vector3,color:number,intensity:number){
- const panel=new T.Mesh(new T.PlaneGeometry(width,height),
-  new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(intensity),side:T.DoubleSide}));
- panel.position.copy(position);panel.lookAt(0,0,0);glassStudio.add(panel);
-}
-reflectionPanel(2.6,10,new T.Vector3(-5,5,2),0xffeddb,2.0);
-reflectionPanel(1.1,8,new T.Vector3(6,3,-2),0xe0eaff,1.25);
-reflectionPanel(7,1.2,new T.Vector3(0,6,-5),0xffffff,1.0);
-// Soft colored studio sources are baked once into the reflection map.
-const softCanvas=document.createElement('canvas');softCanvas.width=softCanvas.height=128;
-const softContext=softCanvas.getContext('2d')!;
-const softGradient=softContext.createRadialGradient(64,64,8,64,64,64);
-softGradient.addColorStop(0,'white');softGradient.addColorStop(.5,'white');softGradient.addColorStop(.8,'#777777');softGradient.addColorStop(1,'black');
-softContext.fillStyle=softGradient;softContext.fillRect(0,0,128,128);
-const softTexture=new T.CanvasTexture(softCanvas);softTexture.colorSpace=T.SRGBColorSpace;
-function softReflection(width:number,height:number,position:T.Vector3,color:number,intensity:number){
- const panel=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({
-  map:softTexture,color:new T.Color(color).multiplyScalar(intensity),side:T.DoubleSide,
-  blending:T.AdditiveBlending,transparent:true,depthWrite:false,depthTest:false,
- }));
- panel.position.copy(position);panel.lookAt(0,0,0);glassStudio.add(panel);
-}
-// The camera looks down from +Z: horizontal glass reflects sources above -Z.
-// Restrained warm/cool fill preserves the base colors beneath the glass.
-softReflection(5,8,new T.Vector3(-3,8,-4),0xffe4d0,1.2);
-softReflection(5,8,new T.Vector3(7,8,-4),0xdceaff,1.0);
-// Colored accent cards are baked into the same map: no runtime light passes.
-softReflection(3,5,new T.Vector3(-5,7,-3),0xffa9cf,1.5);
-softReflection(3,6,new T.Vector3(5,7,-5),0x9bdfff,1.35);
-softReflection(4,3,new T.Vector3(0,8,-7),0xc9b4ff,1.1);
-
-const glassEnvironment=pmrem.fromScene(glassStudio,.025).texture;
-softTexture.dispose();
-glassStudio.traverse(object=>{if(object instanceof T.Mesh){object.geometry.dispose();object.material.dispose();}});pmrem.dispose();
+const contacts=createContactShadows(scene);
 
 const camera=new T.PerspectiveCamera(32,1,.1,100);camera.position.set(0,18,7);camera.lookAt(0,0,0);
-scene.add(new T.HemisphereLight(0xe4e7eb,0x292827,.3));
-const light=new T.DirectionalLight(0xffe9d2,3.2);
+scene.add(new T.HemisphereLight(0xe4e7eb,0x292827,renderSettings.hemisphereIntensity));
+const light=new T.DirectionalLight(renderSettings.sun.color,renderSettings.sun.intensity);
 // Move the sun back along the same direction to include the extended wall.
 light.position.set(-64,32,16);
 light.castShadow=true;
-light.shadow.mapSize.set(lowPower?1024:2048,lowPower?1024:2048);
+light.shadow.mapSize.set(quality().shadowSize,quality().shadowSize);
 // Cover the surrounding floor as well as the window; otherwise the shadow
 // frustum boundary looks like the wall ends and sunlight leaks around it.
 Object.assign(light.shadow.camera,{left:-24,right:24,top:20,bottom:-20,near:.5,far:160});
 light.shadow.camera.updateProjectionMatrix();
 light.shadow.bias=-.0001;
 light.shadow.normalBias=.004;
-light.shadow.radius=1;
+light.shadow.radius=2;
 scene.add(light);
 const windowLight=addWindowLight(scene,light);
-const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
-scene.add(createPlants());
+// All reflective objects now describe the same warm window and neutral room fill.
+const pmrem=new T.PMREMGenerator(renderer);
+const roomEnvironment=pmrem.fromScene(windowLight.reflectionScene,.025,.1,250);
+scene.environment=roomEnvironment.texture;scene.environmentIntensity=renderSettings.environmentIntensity;
+const glassEnvironment=roomEnvironment.texture;
+pmrem.dispose();
+const deskDetail=createDeskDetail();
+const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0,bumpMap:deskDetail,bumpScale:.008}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
+const plants=createPlants();scene.add(plants);
+for(const plant of plants.children)contacts.add(plant,1.7*plant.scale.x,1.7*plant.scale.x);
 const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add(rim);
 const warm=new T.PointLight(0xffe5c4,.25,18,2);warm.position.set(-5,3,2);scene.add(warm);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.08,.12,2);bloom.enabled=!lowPower;composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),renderSettings.bloom.strength,renderSettings.bloom.radius,renderSettings.bloom.threshold);bloom.enabled=quality().bloom;composer.addPass(bloom);
+const smaa=new SMAAPass();smaa.enabled=quality().smaa;composer.addPass(smaa);
+const output=new OutputPass();composer.addPass(output);
+function applyQuality(){
+ const settings=quality();
+ renderer.setPixelRatio(Math.min(devicePixelRatio,settings.pixelRatio));
+ composer.setPixelRatio(renderer.getPixelRatio());
+ // Preserve lettering on narrow viewports; downsample only when enough pixels remain.
+ renderer.transmissionResolutionScale=Math.max(settings.transmissionScale,Math.min(1,720/(innerWidth*renderer.getPixelRatio())));
+ bloom.enabled=settings.bloom;smaa.enabled=settings.smaa;
+ if(light.shadow.mapSize.x!==settings.shadowSize){
+  light.shadow.mapSize.set(settings.shadowSize,settings.shadowSize);
+  light.shadow.map?.dispose();light.shadow.map=null;
+ }
+ renderer.shadowMap.needsUpdate=true;
+}
 const atmosphere=createAtmosphere(scene);
 
 const baseGradients=[
@@ -155,7 +149,7 @@ function capsuleHalf(upper:boolean){
  const outline=new T.Shape();
  const exponent=3.4;
  const radius=.605;
- const segments=128;
+ const segments=64;
  for(let i=0;i<=segments;i++){
   const angle=i/segments*Math.PI*2;
   const c=Math.cos(angle),s=Math.sin(angle);
@@ -168,7 +162,7 @@ function capsuleHalf(upper:boolean){
  const bevel=.22;
  const raw=new T.ExtrudeGeometry(outline,{
   depth:height-2*bevel,bevelEnabled:true,bevelThickness:bevel,
-  bevelSize:.22,bevelSegments:20,steps:1,curveSegments:128,
+  bevelSize:.22,bevelSegments:10,steps:1,curveSegments:64,
  });
  // Let the upper curve span almost the full glass height. Keep the bottom
  // bevel shallower, and preserve the overall height and flush material seam.
@@ -260,7 +254,7 @@ function colorfulBase(index:number){
 }
 
 
-const dotGeometry=new T.SphereGeometry(.022,12,8);
+const dotGeometry=new T.SphereGeometry(.022,8,6);
 type IconGlow={material:T.MeshStandardMaterial;base:T.Color;neon:T.Color;value:number;from:number;target:number;start:number};
 const iconGlows:IconGlow[]=[];
 const luminance=(color:T.Color)=>.2126*color.r+.7152*color.g+.0722*color.b;
@@ -290,8 +284,8 @@ function updateIconGlows(now:number){
  }
  return active;
 }
-const sharedGlass=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:.012,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8});
-const tableLamp=createTableLamp(sharedGlass);scene.add(tableLamp.object);
+const sharedGlass=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:0,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8});
+const tableLamp=createTableLamp(sharedGlass);scene.add(tableLamp.object);contacts.add(tableLamp.object,2.1,2.1);
 for(let i=0;i<cubeDrops.length;i++){
  const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass);shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
@@ -351,7 +345,7 @@ for(let i=0;i<cubeDrops.length;i++){
   iconGlows.push(glow);
  }
  const item={mesh:g,body:undefined as unknown as R.RigidBody,href:drop.href,label:drop.letter,glow};
- shell.userData.item=item;base.userData.item=item;scene.add(g);items.push(item);
+ shell.userData.item=item;base.userData.item=item;scene.add(g);items.push(item);contacts.add(g,2,2,.29);
 }
 async function initializePhysics(){
  if(physicsReady)return;
@@ -398,6 +392,7 @@ const tabletReflectionProbe=new T.Vector3();
 RectAreaLightUniformsLib.init();
 const tabletFill=new T.RectAreaLight(0xfff0df,2.4,4.8,2.65);scene.add(tabletFill);
 const tabletFillHome=new T.Vector3(),tabletFillSide=new T.Vector3();
+const tabletContact=contacts.add(tablet,9,7.5);
 const chassis=new T.Mesh(tabletSlab(10,7,.18,.3),new T.MeshStandardMaterial({color:0x303538,roughness:.32,metalness:.8}));chassis.castShadow=true;tablet.add(chassis);
 const glass=new T.Mesh(tabletSlab(9.94,6.94,.025,.28),new T.MeshPhysicalMaterial({color:0x080c10,roughness:.095,metalness:0,ior:1.5,clearcoat:1,clearcoatRoughness:.075}));glass.position.y=.1;glass.receiveShadow=true;tablet.add(glass);
 // A raised metal power key on the top edge, inset from the right corner.
@@ -450,13 +445,14 @@ function updateTabletEnvironment(){
  tabletEnvironment?.dispose();tabletEnvironment=target;
 }
 function pose(target:SceneView){
- const aspect=innerWidth/innerHeight,scale=Math.max(1,1.5/aspect);
+ const aspect=innerWidth/innerHeight,scale=Math.max(1,(innerWidth<=700?1.15:1.5)/aspect);
  const home=new T.PerspectiveCamera(camera.fov,aspect,.1,100);
  home.position.set(0,18*scale,7*scale);home.lookAt(0,0,0);home.updateMatrixWorld();
  const mobile=innerWidth<=700;
  const frameWidth=mobile?innerWidth-12:Math.min(1060,innerWidth-100);
  const frameHeight=innerHeight-(mobile?12:80);
  const width=7*frameWidth/frameHeight;
+ tabletContact.width=width+.5;
  const layoutKey=`${innerWidth}:${innerHeight}`;
  if(tabletLayoutKey!==layoutKey){
   const placement=tabletPlacement(home,width);
@@ -465,10 +461,10 @@ function pose(target:SceneView){
   applePencil.object.quaternion.copy(placement.rotation);
   applePencil.object.rotateY(-.055);
   // Anchor the desk prop in the lower-left hero, just above the tablet.
-  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,-.77),home);
+  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,mobile?-.58:-.77),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
   // Keep the lamp in the upper-right hero, above the LinkedIn drop zone.
-  noteRay.setFromCamera(new T.Vector2(.40,.72),home);
+  noteRay.setFromCamera(new T.Vector2(.40,mobile?.43:.72),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-1.15),tableLamp.object.position);
   tableLamp.object.position.y=-.1;
   tabletReflectionProbe.copy(placement.reflectionPoint).applyQuaternion(tablet.quaternion).add(tablet.position);
@@ -531,16 +527,41 @@ function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);setTa
 renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);setTabletHovered(false);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
 renderer.domElement.onpointerup=()=>{
  const href=clickCandidate?.href;release();
- if(href==='#lamp'){tableLamp.toggle(!reducedMotion.matches);wake();return;}
+ if(href==='#lamp'){tableLamp.toggle(!reducedMotion.matches);renderer.shadowMap.needsUpdate=true;wake();return;}
  if(href==='#tablet'){window.dispatchEvent(new Event('tablet:open'));return;}
  if(href){if(href.startsWith('https:'))window.open(href,'_blank','noopener,noreferrer');else location.assign(href);}
 };
 renderer.domElement.onpointercancel=release;renderer.domElement.onlostpointercapture=release;listen(window,'blur',release);
 
+function fitShadowCamera(){
+ const homePose=pose('home');
+ const home=camera.clone();home.position.copy(homePose.position);home.quaternion.copy(homePose.rotation);home.updateMatrixWorld();
+ // Shadow fitting also runs before the first renderer traversal.
+ light.updateWorldMatrix(true,false);
+ light.target.updateWorldMatrix(true,false);
+ light.shadow.updateMatrices(light);
+ const inverse=light.shadow.camera.matrixWorldInverse;
+ const bounds=new T.Box3();
+ const raycaster=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),.1);
+ const point=new T.Vector3();
+ for(const x of [-1,1])for(const y of [-1,1]){
+  raycaster.setFromCamera(new T.Vector2(x,y),home);
+  if(raycaster.ray.intersectPlane(ground,point))bounds.expandByPoint(point.applyMatrix4(inverse));
+ }
+ for(const object of [plants,tableLamp.object,tablet,...items.map(item=>item.mesh)]){
+  const box=new T.Box3().setFromObject(object);
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])bounds.expandByPoint(point.set(x,y,z).applyMatrix4(inverse));
+ }
+ // Include the full physics enclosure, even when an airborne capsule is offscreen.
+ for(const x of [-7,7])for(const y of [0,8])for(const z of [-5,5])bounds.expandByPoint(point.set(x,y,z).applyMatrix4(inverse));
+ const margin=2;
+ Object.assign(light.shadow.camera,{left:Math.min(-24,bounds.min.x-margin),right:Math.max(24,bounds.max.x+margin),bottom:Math.min(-20,bounds.min.y-margin),top:Math.max(20,bounds.max.y+margin)});
+ light.shadow.camera.updateProjectionMatrix();
+}
 function resize(){
- renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
+ applyQuality();renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
  applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
- asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
+ fitShadowCamera();asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
 }
 function warmHome(){
  if(disposed||homeWarm||renderer.getContext().isContextLost())return Promise.resolve();
@@ -647,6 +668,9 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
   updateTabletDisplay();
  }
  tabletReader.updateGeometry(screen,camera,progress===1&&!closing);
+ contacts.update();
+ renderer.info.reset();
+ const renderStart=performance.now();
  composer.render();
  // Composite the native reader after OutputPass, matching the CSS overlay's colors.
  if(screen.material===readerMaterial){
@@ -655,6 +679,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
   renderer.clearDepth();renderer.render(scene,camera);
   camera.layers.mask=cameraLayers;renderer.autoClear=autoClear;scene.background=background;
  }
+ if(debugRendering)container.dataset.renderStats=JSON.stringify({frames:++renderedFrames,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,renderCpuMs:performance.now()-renderStart,pixelRatio:renderer.getPixelRatio(),lowPower});
  cameraDirty=false;
  resolveFirstFrame();
  if(fps===24&&painted&&now>warmUntil){
@@ -662,7 +687,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
   if(now-windowStart>=1000){
    intervals.sort((a,b)=>a-b);
    badWindows=intervals[Math.floor((intervals.length-1)*.95)] >60?badWindows+1:0;
-   if(badWindows>=2&&override!=='24'){fps=15;if(!lowPower){lowPower=true;renderer.setPixelRatio(1);composer.setPixelRatio(1);bloom.enabled=false;light.shadow.mapSize.set(1024,1024);light.shadow.map?.dispose();light.shadow.map=null;renderer.shadowMap.needsUpdate=true;}}
+   if(badWindows>=2&&override!=='24'){fps=15;if(!lowPower){lowPower=true;applyQuality();}}
    intervals.length=0;windowStart=now;
   }
  }
@@ -725,13 +750,18 @@ return {
  resize,
  dispose(){
   disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
-  world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();
+  world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();smaa.dispose();output.dispose();contacts.dispose();deskDetail.dispose();
   stickyNote.dispose();
   applePencil.dispose();
   (screen.material===readerMaterial?displayMaterial:readerMaterial).dispose();
-  scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
+  const maps=new Set<T.Texture>();
+  scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material]){
+   for(const key of ['map','bumpMap','roughnessMap'] as const){const texture=(material as T.MeshStandardMaterial)[key];if(texture)maps.add(texture);}
+   material.dispose();
+  }}});
+  for(const texture of maps)texture.dispose();
   tabletEnvironment?.dispose();windowPMREM.dispose();windowLight.disposeReflections();
-  scene.environment?.dispose();glassEnvironment.dispose();renderer.dispose();renderer.domElement.remove();atmosphere.dispose();
+  roomEnvironment.dispose();light.shadow.dispose();renderer.dispose();renderer.domElement.remove();atmosphere.dispose();
  },
 };
 }

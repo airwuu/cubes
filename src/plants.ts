@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Shared procedural texture: mottled tissue, a pale midrib and branching veins.
 function leafTexture(){
@@ -165,9 +166,25 @@ export function createPlants(){
    }
    plant.add(leaf);
   }
+  // Bake static leaves and stems into one draw per material; keep fern instances.
+  plant.updateMatrixWorld(true);
+  for(const material of [...greens,stemMaterial]){
+   const meshes:T.Mesh[]=[];
+   plant.traverse(object=>{if(object instanceof T.Mesh&&!(object instanceof T.InstancedMesh)&&object.material===material)meshes.push(object);});
+   if(meshes.length<2)continue;
+   const parts=meshes.map(mesh=>{
+    const geometry=mesh.geometry.index?mesh.geometry.toNonIndexed():mesh.geometry.clone();
+    return geometry.applyMatrix4(mesh.matrixWorld);
+   });
+   const geometry=mergeGeometries(parts,false)!;
+   for(const part of parts)part.dispose();
+   for(const mesh of meshes){mesh.removeFromParent();if(material===stemMaterial)mesh.geometry.dispose();}
+   plant.add(new T.Mesh(geometry,material));
+  }
   plant.traverse(object=>{if(object instanceof T.Mesh){object.castShadow=true;object.receiveShadow=true;}});
   plant.position.set(spec.x,-.1,spec.z);plant.rotation.y=spec.rotation;
   plant.scale.setScalar(spec.scale);plants.add(plant);
  }
+ houseGeometry.dispose();
  return plants;
 }

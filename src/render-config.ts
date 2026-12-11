@@ -1,5 +1,6 @@
 /** Shared art direction and GPU budgets; neither tier changes the simulation clock. */
 export const renderSettings = {
+ asciiFloorEnabled: false,
  exposure: .98,
  hemisphereIntensity: .65,
  sun: { color: 0xffd6ad, intensity: 3.0 },

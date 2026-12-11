@@ -118,7 +118,7 @@ const baseGradients=[
  [0x72777c,0x43484d], // LinkedIn
 ];
 const colors=[0xf88456,0x8fc5ff,0xa7e9c0,0xd1b2ff,0xf2da7c,0xb9b5c5,0x9edbd4,0xeeb580,0x8ec4ef];
-const asciiFloor=createAsciiFloor(floor.material,colors);
+const asciiFloor=renderSettings.asciiFloorEnabled?createAsciiFloor(floor.material,colors):null;
 // Lowercase 5 × 7 dot-matrix letters, in reading order.
 const patterns=[
  '00000/00000/01110/00001/01111/10001/01111',
@@ -497,7 +497,7 @@ function applyProgress(value:number){
  document.documentElement.style.setProperty('--journey',String(progress));
  updateTabletDisplay();updateScreen();
  camera.updateMatrixWorld();
- if(progress===0||progress===1)asciiFloor.resize(camera);
+ if(progress===0||progress===1)asciiFloor?.resize(camera);
 }
 function updateTabletDisplay(){
  // Hover wakes only the lock screen; navigation still controls the camera and PIN.
@@ -561,7 +561,7 @@ function fitShadowCamera(){
 function resize(){
  applyQuality();renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
  applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
- fitShadowCamera();asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
+ fitShadowCamera();asciiFloor?.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
 }
 function warmHome(){
  if(disposed||homeWarm||renderer.getContext().isContextLost())return Promise.resolve();
@@ -613,6 +613,7 @@ function updateFloorContacts(){
    }
    // Distribute excitation over the contact patch rather than the body center.
    // Edge manifolds form line sources; face manifolds form a filled patch.
+   if(!asciiFloor)return;
    if(points.length===1)asciiFloor.disturb(source,points[0].p.x,points[0].p.z,points[0].strength);
    for(let a=0;a<points.length;a++)for(let b=a+1;b<points.length;b++){
     const first=points[a],last=points[b],steps=Math.max(1,Math.ceil(first.p.distanceTo(last.p)/.11));
@@ -647,13 +648,13 @@ function tick(now:number){
  if(transition){
   const t=Math.min(1,(now-transition.start)/700),ease=t*t*(3-2*t);
   applyProgress(T.MathUtils.lerp(transition.from,transition.to,ease));
-  if(t===1){const complete=transition.resolve;transition=null;asciiFloor.resize(camera);complete();}
+  if(t===1){const complete=transition.resolve;transition=null;asciiFloor?.resize(camera);complete();}
  }
  const simulate=progress<1&&physicsReady;
  // Keep the held point under the pointer as scrolling moves the camera.
  if(drag){ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
  const moving=simulate&&(!!drag||items.some(i=>!i.body.isSleeping()));
- if(simulate){atmosphere.update(waveElapsed);asciiFloor.update(waveElapsed);}waveElapsed=0;
+ if(simulate){atmosphere.update(waveElapsed);asciiFloor?.update(waveElapsed);}waveElapsed=0;
  if(moving){
 while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.local).applyQuaternion(new T.Quaternion().copy(b.rotation())).add(b.translation());const v=b.velocityAtPoint(p);const f=hit.clone().sub(p).multiplyScalar(28).addScaledVector(v,-3).clampLength(0,40);b.applyImpulseAtPoint(f.multiplyScalar(1/60),p,true);}for(const {body} of items){const state=beforeStep.get(body.handle)!;state.center.copy(body.worldCom());state.linear.copy(body.linvel());state.angular.copy(body.angvel());}world.step();updateFloorContacts();acc-=1/60;}for(const i of items){i.mesh.position.copy(i.body.translation());i.mesh.quaternion.copy(i.body.rotation());}
  renderer.shadowMap.needsUpdate=true;
@@ -694,7 +695,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(transition||glowAnimating||lampAnimating||tabletHoverFade||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||lampAnimating||tabletHoverFade||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor?.isActive())))frame=requestAnimationFrame(tick);
 }
 listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}

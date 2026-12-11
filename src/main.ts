@@ -15,6 +15,7 @@ import { addWindowLight } from './window-light';
 import { createTabletDisplay } from './tablet-display';
 import { createTabletReader } from './tablet-reader';
 import { tabletPlacement } from './tablet-placement';
+import { createStickyNote } from './sticky-note';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 export type SceneView = 'home' | 'blog';
 export async function createScene(container: HTMLElement, initialView: SceneView) {
@@ -387,6 +388,7 @@ function tabletSlab(width:number,height:number,depth:number,radius:number){
  geometry.rotateX(-Math.PI/2);geometry.translate(0,-depth/2,0);return geometry;
 }
 const tablet=new T.Group();scene.add(tablet);
+const stickyNote=createStickyNote();scene.add(stickyNote.object);
 let tabletLayoutKey='';
 const tabletReflectionProbe=new T.Vector3();
 RectAreaLightUniformsLib.init();
@@ -402,6 +404,14 @@ const screenGeometry=new T.ShapeGeometry(tabletOutline(9.65,6.65,.16));
 const screenPositions=screenGeometry.getAttribute('position'),screenUV=screenGeometry.getAttribute('uv');
 for(let i=0;i<screenPositions.count;i++)screenUV.setXY(i,screenPositions.getX(i)/9.65+.5,screenPositions.getY(i)/6.65+.5);
 const tabletDisplay=createTabletDisplay(container,()=>{cameraDirty=true;wake();});
+let tabletHovered=false,tabletHoverAmount=0;
+let tabletHoverFade:{from:number;to:number;start:number}|null=null;
+function setTabletHovered(hovered:boolean){
+ if(tabletHovered===hovered)return;
+ tabletHovered=hovered;
+ tabletHoverFade={from:tabletHoverAmount,to:hovered?1:0,start:performance.now()};
+ cameraDirty=true;wake();
+}
 // The display emits its own pixels beneath a glossy, lit glass surface.
 // Specular highlights use the actual window aperture and existing scene lights.
 const displayMaterial=new T.MeshPhysicalMaterial({
@@ -447,6 +457,9 @@ function pose(target:SceneView){
  if(tabletLayoutKey!==layoutKey){
   const placement=tabletPlacement(home,width);
   tablet.position.copy(placement.position);tablet.quaternion.copy(placement.rotation);
+  // Anchor the desk prop in the lower-left hero, just above the tablet.
+  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,-.77),home);
+  noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
   tabletReflectionProbe.copy(placement.reflectionPoint).applyQuaternion(tablet.quaternion).add(tablet.position);
   tabletFillHome.copy(placement.fillPosition);
   tabletFillSide.set(-Math.max(12,width*1.6),0,0).applyQuaternion(tablet.quaternion);
@@ -475,10 +488,15 @@ function applyProgress(value:number){
  camera.position.lerpVectors(from.position,to.position,ease);camera.quaternion.slerpQuaternions(from.rotation,to.rotation,ease);
  document.documentElement.classList.toggle('tablet-moving',progress<1&&(progress>0||document.documentElement.dataset.view==='blog'));
  document.documentElement.style.setProperty('--journey',String(progress));
- tabletDisplay.update(progress,(9.65*screen.scale.x)/(6.65*screen.scale.y),closing);updateScreen();
- displayMaterial.emissiveIntensity=T.MathUtils.smoothstep(progress,.015,.1);
+ updateTabletDisplay();updateScreen();
  camera.updateMatrixWorld();
  if(progress===0||progress===1)asciiFloor.resize(camera);
+}
+function updateTabletDisplay(){
+ // Hover wakes only the lock screen; navigation still controls the camera and PIN.
+ const displayProgress=Math.max(progress,tabletHoverAmount*.1);
+ tabletDisplay.update(displayProgress,(9.65*screen.scale.x)/(6.65*screen.scale.y),closing);
+ displayMaterial.emissiveIntensity=T.MathUtils.smoothstep(displayProgress,.015,.1);
 }
 const ray=new T.Raycaster(),pointer=new T.Vector2(),plane=new T.Plane(new T.Vector3(0,1,0),-1),hit=new T.Vector3();let drag:{body:R.RigidBody,local:T.Vector3}|null=null;
 function point(e:PointerEvent){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);ray.setFromCamera(pointer,camera);ray.ray.intersectPlane(plane,hit);}
@@ -490,13 +508,15 @@ renderer.domElement.onpointermove=e=>{
  if(clickCandidate&&Math.hypot(e.clientX-clickCandidate.x,e.clientY-clickCandidate.y)>7)clickCandidate=null;
  if(!drag&&progress<1){
   const item=ray.intersectObjects(targets)[0]?.object.userData.item;
+  const overTablet=ray.intersectObject(tablet,true).length>0;
+  setTabletHovered(e.pointerType!=='touch'&&progress===0&&overTablet);
   setHoveredGlow(e.pointerType==='touch'?undefined:item?.glow);
-  renderer.domElement.style.cursor=ray.intersectObject(tablet,true).length?'pointer':item?'grab':'default';
+  renderer.domElement.style.cursor=overTablet?'pointer':item?'grab':'default';
   renderer.domElement.title=item?.href?`${item.label} — click to open, drag to play`:'';
  }
 };
-function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);renderer.domElement.style.cursor='default';}
-renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
+function release(){drag=null;clickCandidate=null;setHoveredGlow(undefined);setTabletHovered(false);renderer.domElement.style.cursor='default';}
+renderer.domElement.onpointerleave=()=>{setHoveredGlow(undefined);setTabletHovered(false);renderer.domElement.title='';if(!drag)renderer.domElement.style.cursor='default';};
 renderer.domElement.onpointerup=()=>{
  const href=clickCandidate?.href;release();
  if(href==='#tablet'){window.dispatchEvent(new Event('tablet:open'));return;}
@@ -605,6 +625,13 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
+ if(tabletHoverFade){
+  const t=reducedMotion.matches?1:Math.min(1,(now-tabletHoverFade.start)/600);
+  const ease=t*t*t*(t*(t*6-15)+10);
+  tabletHoverAmount=T.MathUtils.lerp(tabletHoverFade.from,tabletHoverFade.to,ease);
+  if(t===1)tabletHoverFade=null;
+  updateTabletDisplay();
+ }
  tabletReader.updateGeometry(screen,camera,progress===1&&!closing);
  composer.render();
  // Composite the native reader after OutputPass, matching the CSS overlay's colors.
@@ -628,7 +655,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  nextPaint=nextPaint?nextPaint+1000/fps:now+1000/fps;
  if(nextPaint<=now)nextPaint=now+1000/fps;
  painted=now;
- if(transition||glowAnimating||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
+ if(transition||glowAnimating||tabletHoverFade||(simulate&&(drag||items.some(i=>!i.body.isSleeping())||asciiFloor.isActive())))frame=requestAnimationFrame(tick);
 }
 listen(document,'visibilitychange',()=>{
  if(document.hidden){if(frame!==null)cancelAnimationFrame(frame);frame=null;release();acc=0;}
@@ -684,6 +711,7 @@ return {
  dispose(){
   disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
   world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();
+  stickyNote.dispose();
   (screen.material===readerMaterial?displayMaterial:readerMaterial).dispose();
   scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
   tabletEnvironment?.dispose();windowPMREM.dispose();windowLight.disposeReflections();

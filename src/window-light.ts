@@ -36,11 +36,12 @@ export function addWindowLight(scene:T.Scene,sun:T.DirectionalLight){
  const geometry=mergeGeometries(parts,false)!;
  for(const part of parts)part.dispose();
  const mask=new T.Mesh(geometry,new T.MeshBasicMaterial({side:T.DoubleSide}));
- // Put the wall beyond the visible left floor. Translating along the sun
- // direction preserves the aperture projection exactly on the central floor.
+ // Keep the frame above the floor and to the left of the desk props.
+ // Moving along the sun direction preserves the floor projection and angle.
+ // Layer 1 keeps the closer mask invisible to the main camera.
  const floorCenter=new T.Vector3(0,-.1,0);
  const towardSun=sun.position.clone().sub(sun.target.position).normalize();
- mask.position.copy(floorCenter).addScaledVector(towardSun,24/Math.abs(towardSun.x));
+ mask.position.copy(floorCenter).addScaledVector(towardSun,12/Math.abs(towardSun.x));
  mask.rotation.y=Math.PI/2;
  mask.castShadow=true;
  mask.layers.set(1);sun.shadow.camera.layers.enable(1);

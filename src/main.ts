@@ -16,6 +16,7 @@ import { createTabletDisplay } from './tablet-display';
 import { createTabletReader } from './tablet-reader';
 import { tabletPlacement } from './tablet-placement';
 import { createStickyNote } from './sticky-note';
+import { createApplePencil } from './apple-pencil';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 export type SceneView = 'home' | 'blog';
 export async function createScene(container: HTMLElement, initialView: SceneView) {
@@ -389,6 +390,7 @@ function tabletSlab(width:number,height:number,depth:number,radius:number){
 }
 const tablet=new T.Group();scene.add(tablet);
 const stickyNote=createStickyNote();scene.add(stickyNote.object);
+const applePencil=createApplePencil();scene.add(applePencil.object);
 let tabletLayoutKey='';
 const tabletReflectionProbe=new T.Vector3();
 RectAreaLightUniformsLib.init();
@@ -457,6 +459,9 @@ function pose(target:SceneView){
  if(tabletLayoutKey!==layoutKey){
   const placement=tabletPlacement(home,width);
   tablet.position.copy(placement.position);tablet.quaternion.copy(placement.rotation);
+  applePencil.object.position.set(width/2+.52,-.1,-2.05).applyQuaternion(placement.rotation).add(placement.position);
+  applePencil.object.quaternion.copy(placement.rotation);
+  applePencil.object.rotateY(-.055);
   // Anchor the desk prop in the lower-left hero, just above the tablet.
   const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,-.77),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
@@ -712,6 +717,7 @@ return {
   disposed=true;lifetime.abort();transition?.resolve();transition=null;if(frame!==null)cancelAnimationFrame(frame);release();
   world?.free();tabletReader.dispose();tabletDisplay.dispose();composer.dispose();bloom.dispose();
   stickyNote.dispose();
+  applePencil.dispose();
   (screen.material===readerMaterial?displayMaterial:readerMaterial).dispose();
   scene.traverse(object=>{if(object instanceof T.Mesh||object instanceof T.Points){object.geometry.dispose();for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});
   tabletEnvironment?.dispose();windowPMREM.dispose();windowLight.disposeReflections();

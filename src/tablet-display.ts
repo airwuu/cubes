@@ -30,6 +30,7 @@ export function createTabletDisplay(container: HTMLElement, onPaint: () => void)
   native.append(ui);
   if (nativeEnabled) container.append(native);
   let width = 0, height = 900, progress = 0, disposed = false;
+  let closing = false;
   let clock = '', date = '';
   let lock: HTMLElement, keypad: HTMLElement, shade: HTMLElement, power: HTMLElement;
   let dots: HTMLElement[] = [], keys: HTMLElement[] = [];
@@ -87,7 +88,7 @@ export function createTabletDisplay(container: HTMLElement, onPaint: () => void)
     }
   }
   function drawFallback() {
-    const state=tabletUnlockState(progress),s=size();
+    const state=tabletUnlockState(progress, closing),s=size();
     ctx.globalAlpha=1;ctx.fillStyle='#080c10';ctx.fillRect(0,0,width,height);
     ctx.save();ctx.globalAlpha=state.power;ctx.drawImage(wallpaper,0,0);
     ctx.save();ctx.globalAlpha=state.power*state.lockOpacity;ctx.translate(0,state.lockOffset);
@@ -114,7 +115,7 @@ export function createTabletDisplay(container: HTMLElement, onPaint: () => void)
   }
   function syncHTML() {
     if(!nativeEnabled)return;
-    const state=tabletUnlockState(progress);
+    const state=tabletUnlockState(progress, closing);
     lock.style.opacity=String(state.lockOpacity);lock.style.transform=`translateY(${state.lockOffset}px)`;
     keypad.style.opacity=String(state.keypadOpacity);shade.style.opacity=String(state.unlock);power.style.opacity=String(1-state.power);
     dots.forEach((dot,i)=>dot.style.background=i<state.filled?'white':'transparent');
@@ -132,7 +133,7 @@ export function createTabletDisplay(container: HTMLElement, onPaint: () => void)
   sampleClock();
   return {
     texture,
-    update(value:number,aspect:number){
+    update(value:number,aspect:number,isClosing=false){
       const nextWidth=Math.round(Math.max(.3,Math.min(2.5,aspect))*height);
       const resized=width!==nextWidth;
       if(resized){
@@ -140,7 +141,8 @@ export function createTabletDisplay(container: HTMLElement, onPaint: () => void)
         drawWallpaper();if(nativeEnabled)buildHTML();
       }
       if(progress===0&&value>0){sampleClock();if(nativeEnabled)buildHTML();}
-      if(!resized&&progress===value)return;
+      if(!resized&&progress===value&&closing===isClosing)return;
+      closing=isClosing;
       progress=value;drawFallback();syncHTML();
     },
     dispose(){disposed=true;native.removeEventListener('paint',paint);native.remove();texture.dispose();},

@@ -1,3 +1,5 @@
+import { TabletExitState } from './tablet-exit-state';
+import { prefetch } from 'astro:prefetch';
 import { initializeReaderControls } from './post-controls';
 import type { SceneView } from './main';
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
@@ -156,11 +158,49 @@ else {initializeReader();void startScene();}
 let journeyFrame=0;
 let scrollTarget:number|undefined;
 let routePending=false;
-let upwardIntent=0;
-let lastInput=0;
+const exitGesture=new TabletExitState();
+let exitFrame=0;
+let closeTimer=0;
+let exitGeneration=0;
+function paintExit(){
+ const indicator=document.querySelector<HTMLElement>('.tablet-exit');
+ if(!indicator)return;
+ indicator.hidden=exitGesture.phase==='idle';
+ const ring=indicator.querySelector<SVGCircleElement>('.tablet-exit-fill');
+ if(ring){
+  const circumference=2*Math.PI*ring.r.baseVal.value;
+  ring.style.strokeDasharray=`${circumference}px ${circumference}px`;
+  ring.style.strokeDashoffset=`${circumference*(1-exitGesture.progress)}px`;
+ }
+ indicator.setAttribute('aria-valuenow',String(Math.round(exitGesture.progress*100)));
+ indicator.closest('.tablet-screen')?.dispatchEvent(new Event('reader:paint'));
+}
+function resetExit(){
+ exitGeneration++;clearTimeout(closeTimer);cancelAnimationFrame(exitFrame);exitFrame=0;
+ exitGesture.reset();paintExit();
+}
+function chargeExit(delta:number){
+ if(exitGesture.phase==='idle'){
+  // Start the route request while the user is still confirming the exit.
+  prefetch('/',{ignoreSlowConnection:true});
+  scene?.prepareHome();
+ }
+ exitGesture.input(delta,performance.now());paintExit();
+ cancelAnimationFrame(exitFrame);
+ if(exitGesture.phase==='closing'){
+  const generation=exitGeneration;
+  closeTimer=window.setTimeout(async()=>{
+   await scene?.closeToHome();
+   if(generation===exitGeneration&&sceneAvailable)await finishJourney();
+  },matchMedia('(prefers-reduced-motion: reduce)').matches?0:120);
+ }else{
+  const tick=()=>{exitGesture.advance(performance.now());paintExit();if(exitGesture.phase!=='idle')exitFrame=requestAnimationFrame(tick);};
+  exitFrame=requestAnimationFrame(tick);
+ }
+}
 let openedAt=0;
 let sceneAvailable=true;
-window.addEventListener('tablet:unavailable',()=>{sceneAvailable=false;cancelAnimationFrame(journeyFrame);scrollTarget=undefined;});
+window.addEventListener('tablet:unavailable',()=>{sceneAvailable=false;resetExit();cancelAnimationFrame(journeyFrame);scrollTarget=undefined;});
 window.addEventListener('tablet:available',()=>{sceneAvailable=true;void scene?.setView(view(),false);});
 async function finishJourney(){
  if(!scene||routePending)return;
@@ -174,12 +214,12 @@ async function finishJourney(){
 }
 function scrub(delta:number){
  if(!scene||!sceneAvailable||routePending||delta===0)return false;
+ if(exitGesture.phase==='closing')return true;
  const current=scene.getProgress();
  if(current===0&&delta<0)return false;
  if(current===1){
-  if(delta>=0||(root()?.scrollTop??0)>1||performance.now()-openedAt<600){upwardIntent=0;return false;}
-  const now=performance.now();if(now-lastInput>220)upwardIntent=0;lastInput=now;
-  upwardIntent+=-delta;if(upwardIntent<65)return false;
+  if(delta>=0||(root()?.scrollTop??0)>1||performance.now()-openedAt<600){resetExit();return false;}
+  chargeExit(delta);return true;
  }
  const alreadyScrolling=scrollTarget!==undefined;
  if(!alreadyScrolling)cancelAnimationFrame(journeyFrame);
@@ -207,8 +247,8 @@ function scrub(delta:number){
 
 function openTablet(){
  if(!scene||!sceneAvailable){location.assign('/blog/');return;}
- if(routePending)return;
- cancelAnimationFrame(journeyFrame);scrollTarget=undefined;
+ if(routePending||exitGesture.phase==='closing')return;
+ resetExit();cancelAnimationFrame(journeyFrame);scrollTarget=undefined;
  const from=scene.getProgress(),start=performance.now();
  const step=(now:number)=>{
   const t=Math.min(1,(now-start)/2200),ease=t*t*(3-2*t);
@@ -224,13 +264,16 @@ document.addEventListener('click',event=>{
  if(!target||!scene||!sceneAvailable||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
  event.preventDefault();openTablet();
 });
+function excludesExit(target:EventTarget|null){
+ return target instanceof Element&&Boolean(target.closest('pre, .toc[open], .blog-search-dialog, .journal-sidebar, input,textarea,select,[contenteditable]'));
+}
 window.addEventListener('wheel',event=>{
- if(event.ctrlKey||event.target instanceof Element&&event.target.closest('pre, .toc[open]'))return;
+ if(event.ctrlKey||excludesExit(event.target)){if(exitGesture.phase!=='closing')resetExit();return;}
  const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
  if(scrub(delta))event.preventDefault();
 },{passive:false});
 let touchY:number|undefined;
-window.addEventListener('touchstart',event=>{touchY=event.touches.length===1?event.touches[0].clientY:undefined;},{passive:true});
+window.addEventListener('touchstart',event=>{touchY=event.touches.length===1&&!excludesExit(event.target)?event.touches[0].clientY:undefined;},{passive:true});
 window.addEventListener('touchmove',event=>{
  if(touchY===undefined||event.touches.length!==1)return;
  const next=event.touches[0].clientY,delta=touchY-next;touchY=next;
@@ -242,12 +285,15 @@ window.addEventListener('touchend',()=>{touchY=undefined;},{passive:true});
 document.addEventListener('keydown',event=>{
  if(event.target instanceof Element&&event.target.closest('input,textarea,select,button,a,[contenteditable]'))return;
  if(event.key==='Escape'&&document.querySelector<HTMLDetailsElement>('.toc[open]')){document.querySelector<HTMLDetailsElement>('.toc')!.open=false;event.preventDefault();return;}
- if(event.key==='Escape'&&scene&&scene.getProgress()>0){cancelAnimationFrame(journeyFrame);scrollTarget=undefined;void scene.setView('home').then(finishJourney);event.preventDefault();}
+ if(exitGesture.phase==='closing'){event.preventDefault();return;}
+ if(event.key==='Escape'&&scene&&scene.getProgress()>0){resetExit();cancelAnimationFrame(journeyFrame);scrollTarget=undefined;void scene.setView('home').then(finishJourney);event.preventDefault();}
  else if(['ArrowDown','PageDown','ArrowUp','PageUp',' '].includes(event.key)){
   if(scrub(event.key==='ArrowUp'||event.key==='PageUp'||event.shiftKey?-120:120))event.preventDefault();
  }
 });
-document.addEventListener('astro:before-preparation',()=>{cancelAnimationFrame(journeyFrame);scrollTarget=undefined;upwardIntent=0;});
+document.addEventListener('astro:before-preparation',()=>{cancelAnimationFrame(journeyFrame);scrollTarget=undefined;resetExit();});
 
 window.addEventListener('beforeprint',()=>scene?.detachReader());
 window.addEventListener('afterprint',()=>scene?.attachReader());
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&exitGesture.phase!=='closing')resetExit();});

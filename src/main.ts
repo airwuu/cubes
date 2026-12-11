@@ -24,6 +24,10 @@ let disposed=false, paused=false, physicsReady=false;
 let resolveFirstFrame:()=>void;
 const ready=new Promise<void>(resolve=>{resolveFirstFrame=resolve;});
 let view:SceneView=initialView;
+let closing=false;
+let homeWarm=initialView==='home';
+let homeWarmPromise:Promise<void>|undefined;
+let gpuGeneration=0;
 let R: typeof import('@dimforge/rapier3d-compat').default;
 let world: R.World;
 let groundCollider: R.Collider;
@@ -414,7 +418,7 @@ screen.rotation.x=-Math.PI/2;screen.position.y=.115;screen.receiveShadow=true;ta
 const tabletReader=createTabletReader(renderer,container,()=>{updateScreen();cameraDirty=true;wake();});
 function updateScreen(){
  readerMaterial.map=tabletReader.texture;
- screen.material=progress===1&&tabletReader.ready?readerMaterial:displayMaterial;
+ screen.material=progress===1&&!closing&&tabletReader.ready?readerMaterial:displayMaterial;
  screen.layers.set(screen.material===readerMaterial?readerLayer:0);
 }
 const lens=new T.Mesh(new T.SphereGeometry(.027,12,8),new T.MeshStandardMaterial({color:0x263c50,metalness:.7,roughness:.18}));lens.position.set(0,.125,-3.43);tablet.add(lens);
@@ -471,7 +475,7 @@ function applyProgress(value:number){
  camera.position.lerpVectors(from.position,to.position,ease);camera.quaternion.slerpQuaternions(from.rotation,to.rotation,ease);
  document.documentElement.classList.toggle('tablet-moving',progress<1&&(progress>0||document.documentElement.dataset.view==='blog'));
  document.documentElement.style.setProperty('--journey',String(progress));
- tabletDisplay.update(progress,(9.65*screen.scale.x)/(6.65*screen.scale.y));updateScreen();
+ tabletDisplay.update(progress,(9.65*screen.scale.x)/(6.65*screen.scale.y),closing);updateScreen();
  displayMaterial.emissiveIntensity=T.MathUtils.smoothstep(progress,.015,.1);
  camera.updateMatrixWorld();
  if(progress===0||progress===1)asciiFloor.resize(camera);
@@ -504,6 +508,35 @@ function resize(){
  renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
  applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
  asciiFloor.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
+}
+function warmHome(){
+ if(disposed||homeWarm||renderer.getContext().isContextLost())return Promise.resolve();
+ if(homeWarmPromise)return homeWarmPromise;
+ const generation=gpuGeneration;
+ homeWarmPromise=(async()=>{
+  await initializePhysics();
+  if(disposed||generation!==gpuGeneration)return;
+  const homeCamera=camera.clone(),homePose=pose('home');
+  homeCamera.position.copy(homePose.position);homeCamera.quaternion.copy(homePose.rotation);
+  homeCamera.updateMatrixWorld();
+  // Compilation alone does not upload offscreen meshes and their textures.
+  // Render the wider view into a small private target as well, without touching
+  // journey progress, the visible camera, or the reader's interaction geometry.
+  await renderer.compileAsync(scene,homeCamera);
+  if(disposed||generation!==gpuGeneration||renderer.getContext().isContextLost())return;
+  const target=new T.WebGLRenderTarget(64,64);
+  const previousTarget=renderer.getRenderTarget();
+  const previousFace=renderer.getActiveCubeFace(),previousMip=renderer.getActiveMipmapLevel();
+  try {
+   renderer.setRenderTarget(target);
+   renderer.render(scene,homeCamera);
+   homeWarm=true;
+  }finally{
+   renderer.setRenderTarget(previousTarget,previousFace,previousMip);target.dispose();
+  }
+ })().catch(error=>{console.warn('Hero preparation unavailable; continuing normally.',error);})
+ .finally(()=>{if(generation===gpuGeneration)homeWarmPromise=undefined;});
+ return homeWarmPromise;
 }
 listen(window,'resize',resize);
 // Emit at actual floor contacts; settled cubes stop feeding the wave field.
@@ -572,7 +605,7 @@ while(acc>=1/60){if(drag){const b=drag.body;const p=new T.Vector3().copy(drag.lo
  renderer.shadowMap.needsUpdate=true;
  }else acc=0;
  const glowAnimating=updateIconGlows(now);
- tabletReader.updateGeometry(screen,camera,progress===1);
+ tabletReader.updateGeometry(screen,camera,progress===1&&!closing);
  composer.render();
  // Composite the native reader after OutputPass, matching the CSS overlay's colors.
  if(screen.material===readerMaterial){
@@ -605,15 +638,40 @@ listen(renderer.domElement,'webglcontextlost',((event:Event)=>{event.preventDefa
 listen(renderer.domElement,'webglcontextrestored',()=>{renderer.domElement.style.opacity='1';tabletReader.attach();container.dataset.ready='true';window.dispatchEvent(new Event('tablet:available'));renderer.shadowMap.needsUpdate=true;wake();});
 resize();
 void initializePhysics().catch(error=>{console.error('Physics unavailable',error);});
+// Direct blog visits have never drawn the wide scene. Warm it after the first
+// readable frame, rather than deferring that first-use work until the exit.
+if(initialView==='blog')void ready.then(()=>{
+ const prepare=()=>{void warmHome();};
+ if('requestIdleCallback' in window)window.requestIdleCallback(prepare,{timeout:1500});
+ else setTimeout(prepare,100);
+});
+listen(renderer.domElement,'webglcontextlost',()=>{gpuGeneration++;homeWarm=false;homeWarmPromise=undefined;});
+listen(renderer.domElement,'webglcontextrestored',()=>{void warmHome();});
 return {
  ready,
  attachReader(){tabletReader.attach();updateScreen();wake();},
  detachReader(){tabletReader.detach();updateScreen();},
  getProgress(){return progress;},
- setProgress(value:number){transition?.resolve();transition=null;applyProgress(reducedMotion.matches?(value>=.5?1:0):value);if(progress===1)release();wake();},
+ prepareHome(){
+  if(disposed||progress!==1||closing)return;
+  // The scene persists across routes. Prepare only the work that can still be
+  // cold on a direct blog visit, without moving the camera or hiding the reader.
+  void warmHome();
+  tabletDisplay.update(1,(9.65*screen.scale.x)/(6.65*screen.scale.y),true);
+ },
+ setProgress(value:number){closing=false;transition?.resolve();transition=null;applyProgress(reducedMotion.matches?(value>=.5?1:0):value);if(progress===1)release();wake();},
+ async closeToHome(){
+  if(disposed)return;
+  transition?.resolve();transition=null;release();closing=true;view='home';
+  void initializePhysics().catch(error=>console.error('Physics unavailable',error));
+  applyProgress(progress);
+  if(reducedMotion.matches||document.hidden){applyProgress(0);wake();return;}
+  await new Promise<void>(resolve=>{transition={start:performance.now(),from:progress,to:0,resolve};wake();});
+ },
  async setView(next:SceneView,animate=true){
   if(disposed)return;
   transition?.resolve();transition=null;release();
+  if(next==='blog')closing=false;
   const changed=view!==next;view=next;
   if(next==='home')void initializePhysics().catch(error=>console.error('Physics unavailable',error));
   const target=next==='home'?0:1;

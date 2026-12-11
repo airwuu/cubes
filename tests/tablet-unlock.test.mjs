@@ -38,3 +38,15 @@ test('reverse and arbitrary scroll jumps reconstruct the correct screen',()=>{
     for(const key of ['power','lockOpacity','keypadOpacity','unlock'])assert.ok(value[key]>=0&&value[key]<=1);
   }
 });
+
+test('closing shows only the locked screen and powers off at home',()=>{
+ for(let i=0;i<=100;i++){
+  const value=state(i/100,true);
+  assert.equal(value.keypadOpacity,0);assert.equal(value.unlock,0);
+  assert.equal(value.filled,0);assert.equal(value.activeKey,null);
+  assert.equal(value.lockOpacity,1);
+ }
+ assert.equal(state(0,true).power,0);
+ assert.equal(state(1,true).power,1);
+ assert.equal(state(1).unlock,1);
+});

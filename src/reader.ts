@@ -1,3 +1,4 @@
+import { initializeHomeBar } from './home-bar';
 import { TabletExitState } from './tablet-exit-state';
 import { prefetch } from 'astro:prefetch';
 import { initializeReaderControls } from './post-controls';
@@ -66,6 +67,14 @@ function initializeReader(){
  const clockInterval=window.setInterval(updateClock,30_000);
  const toc=document.querySelector<HTMLDetailsElement>('.toc');
  const screen=document.querySelector<HTMLElement>('.tablet-screen')!;
+ initializeHomeBar(screen, signal, () => {
+  resetExit(); cancelAnimationFrame(journeyFrame); scrollTarget=undefined;
+  prefetch('/',{ignoreSlowConnection:true}); scene?.prepareHome();
+ }, async () => {
+  if(signal.aborted)return;
+  if(scene&&sceneAvailable){await scene.closeToHome();if(!signal.aborted)await finishJourney();}
+  else {const {navigate}=await import('astro:transitions/client');await navigate('/');}
+ });
  const sidebar=document.querySelector<HTMLElement>('.journal-sidebar')!;
  const toggles=Array.from(document.querySelectorAll<HTMLButtonElement>('.sidebar-toggle'));
  const toggle=document.querySelector<HTMLButtonElement>('.sidebar-reopen')!;
@@ -84,7 +93,7 @@ function initializeReader(){
  screen.addEventListener('keydown',e=>{if(!screen.classList.contains('drawer-open'))return;if(e.key==='Escape'){e.stopPropagation();e.preventDefault();close();}if(e.key==='Tab'){const items=Array.from(sidebar.querySelectorAll<HTMLElement>('a,button,summary'));const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}},{signal});
  const shellResize=new ResizeObserver(layout);shellResize.observe(screen);layout();
  const search=document.querySelector<HTMLInputElement>('#post-search');
- if(search){document.querySelector<HTMLElement>('.journal-search')!.hidden=false;const status=document.querySelector<HTMLElement>('.search-status')!;const rows=Array.from(scroller.querySelectorAll<HTMLElement>('[data-search]'));const filter=()=>{const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const row of rows){row.hidden=!terms.every(t=>row.dataset.search!.includes(t));if(!row.hidden)count++;}status.hidden=!terms.length;status.textContent=count?`${count} ${count===1?'post':'posts'}`:'No posts found. Try another search.';};search.addEventListener('input',filter,{signal});document.querySelector('.clear-search')?.addEventListener('click',()=>{search.value='';filter();search.focus();},{signal});}
+ if(search){document.querySelector<HTMLElement>('.journal-search')!.hidden=false;const status=document.querySelector<HTMLElement>('.search-status')!;const rows=Array.from(scroller.querySelectorAll<HTMLElement>('[data-search]'));const clear=document.querySelector<HTMLButtonElement>('.clear-search')!;const filter=()=>{clear.hidden=!search.value.length;const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let count=0;for(const row of rows){row.hidden=!terms.every(t=>row.dataset.search!.includes(t));if(!row.hidden)count++;}status.hidden=!terms.length;status.textContent=count?`${count} ${count===1?'post':'posts'}`:'No posts found. Try another search.';};filter();search.addEventListener('input',filter,{signal});document.querySelector('.clear-search')?.addEventListener('click',()=>{search.value='';filter();search.focus();},{signal});}
  const links=Array.from(document.querySelectorAll<HTMLAnchorElement>('.toc a[href^="#"]'));
  const entries=links.map(link=>({link,heading:document.getElementById(decodeURIComponent(link.hash.slice(1)))})).filter(entry=>entry.heading!==null);
  let scheduled=0;

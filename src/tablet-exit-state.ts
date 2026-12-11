@@ -28,7 +28,7 @@ export class TabletExitState {
     // cannot bank time: even the first event after a pause contributes at most 8%.
     const budget = this.phase === 'idle' ? 48 : Math.min(48, Math.max(0, now - this.lastInput) * .6);
     const distance = Math.min(-delta, budget);
-    this.progress = Math.min(1, this.progress + distance / 600);
+    this.progress = Math.min(1, this.progress + distance / 250);
     this.heldProgress = this.progress;
     this.lastInput = now;
     this.phase = this.progress === 1 ? 'closing' : 'charging';

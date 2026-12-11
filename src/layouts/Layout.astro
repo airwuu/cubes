@@ -34,20 +34,18 @@ if (!window.__sceneStartup) {
 }
 </script>
 <style is:inline>
-.scene-loader{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#343638;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s ease,visibility 0s .3s}
+.scene-loader{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:var(--background);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .3s ease,visibility 0s .3s}
 .scene-loading .scene-loader{opacity:1;visibility:visible;pointer-events:auto;transition:none}
-.scene-loader-dots{display:flex;align-items:center;gap:9px;height:24px}
-.scene-loader-dots i{display:block;width:8px;height:8px;border-radius:50%;background:#d8d2c8;opacity:.3}
-.scene-loading .scene-loader-dots i{animation:scene-dot-bounce 1.2s ease-in-out infinite}
-.scene-loading .scene-loader-dots i:nth-child(2){animation-delay:.2s}.scene-loading .scene-loader-dots i:nth-child(3){animation-delay:.4s}
-@keyframes scene-dot-bounce{0%,40%,100%{transform:translateY(0);opacity:.3}20%{transform:translateY(-8px);opacity:1}}
-@media(prefers-reduced-motion:reduce){.scene-loader{transition:none}.scene-loading .scene-loader-dots i{animation:none}}
+.scene-loader-word{display:flex;color:var(--foreground);font:250 2rem/1 var(--font-sans);font-feature-settings:"ss02","ss08";gap:.18em}
+.scene-loading .scene-loader-word span{animation:scene-letter-light 240ms ease-out both;animation-delay:var(--delay)}
+@keyframes scene-letter-light{from{opacity:.4}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.scene-loader{transition:none}.scene-loading .scene-loader-word span{animation:none}}
 @media print{.scene-loader{display:none}}
 </style>
 <ClientRouter />
 </head>
 <body>
-<div class="scene-loader" role="status" aria-label="Loading scene" transition:persist="scene-loader"><div class="scene-loader-dots" aria-hidden="true"><i></i><i></i><i></i></div></div>
+<div class="scene-loader" role="status" aria-label="Loading scene" transition:persist="scene-loader"><div class="scene-loader-word" aria-hidden="true">{Array.from('airwu', (letter, index) => <span style={`--delay:${index * 140}ms`}>{letter}</span>)}</div></div>
 <a class="skip-link" href="#content">Skip to content</a>
 <div id="scene" transition:persist="scene" aria-hidden="true"></div>
 {home ? <><main id="content" class="home-content"><h1 class="sr-only">Aaron Wu — airwu.dev</h1><Dock /></main></> :

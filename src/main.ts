@@ -17,7 +17,7 @@ import { createAtmosphere } from './atmosphere';
 import { addWindowLight } from './window-light';
 import { createTabletDisplay } from './tablet-display';
 import { createTabletReader } from './tablet-reader';
-import { tabletPlacement } from './tablet-placement';
+import { homeCamera, tabletPlacement } from './tablet-placement';
 import { createStickyNote } from './sticky-note';
 import { createApplePencil } from './apple-pencil';
 import { createTableLamp } from './table-lamp';
@@ -83,6 +83,8 @@ pmrem.dispose();
 const deskDetail=createDeskDetail();
 const floor=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshStandardMaterial({color:0x343638,roughness:.9,metalness:0,bumpMap:deskDetail,bumpScale:.008}));floor.rotation.x=-Math.PI/2;floor.position.y=-.1;floor.receiveShadow=true;scene.add(floor);
 const plants=createPlants();scene.add(plants);
+const upperLeftPlant=plants.children[0];
+const upperLeftPlantHome=upperLeftPlant.position.clone();
 for(const plant of plants.children)contacts.add(plant,1.7*plant.scale.x,1.7*plant.scale.x);
 const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add(rim);
 const warm=new T.PointLight(0xffe5c4,.25,18,2);warm.position.set(-5,3,2);scene.add(warm);
@@ -286,6 +288,16 @@ function updateIconGlows(now:number){
 }
 const sharedGlass=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:0,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8});
 const tableLamp=createTableLamp(sharedGlass);scene.add(tableLamp.object);contacts.add(tableLamp.object,2.1,2.1);
+let portraitCubes=innerWidth<=700&&innerWidth<innerHeight;
+function portraitCubeYaw(index:number){
+ return T.MathUtils.degToRad(cubeDrops[index].rotationDegrees[1]*.12);
+}
+function cubePosition(index:number):[number,number,number]{
+ const position=cubeDrops[index].position;
+ if(!portraitCubes)return position;
+ // Read across each row: AIR, WU + GitHub, then the remaining links.
+ return [(index%3-1)*1.95,position[1],(Math.floor(index/3)-1)*1.95-.65];
+}
 for(let i=0;i<cubeDrops.length;i++){
  const g=new T.Group();const shell=new T.Mesh(glassGeometry,sharedGlass);shell.castShadow=false;g.add(shell);targets.push(shell);
  const base=new T.Mesh(colorfulBase(i),new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.55,metalness:0}));
@@ -335,7 +347,9 @@ for(let i=0;i<cubeDrops.length;i++){
  g.add(litDots,unlitDots);
  const drop=cubeDrops[i];
  const [rx,ry,rz]=drop.rotationDegrees.map(T.MathUtils.degToRad);
- g.position.set(...drop.position);g.rotation.set(rx,ry,rz);
+ g.position.set(...cubePosition(i));
+ if(portraitCubes)g.rotation.y=portraitCubeYaw(i);
+ else g.rotation.set(rx,ry,rz);
  let glow:IconGlow|undefined;
  if(drop.href){
   // Neutral bases keep links distinct from the name; hover retains a vivid identity color.
@@ -357,8 +371,8 @@ async function initializePhysics(){
   groundCollider=world.createCollider(R.ColliderDesc.cuboid(30,.1,30).setTranslation(0,-.2,0));
   for(const [x,z,hx,hz] of [[-6,0,.2,6],[6,0,.2,6],[0,-4,6,.2],[0,4,6,.2]])world.createCollider(R.ColliderDesc.cuboid(hx,4,hz).setTranslation(x,2,z));
   for(const [i,item] of items.entries()){
-   const drop=cubeDrops[i];
-   const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...drop.position).setLinvel(...drop.velocity).setCcdEnabled(true).setLinearDamping(.8).setAngularDamping(1.8));
+   const velocity:[number,number,number]=portraitCubes?[0,0,0]:cubeDrops[i].velocity;
+   const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...cubePosition(i)).setLinvel(...velocity).setCcdEnabled(true).setLinearDamping(.8).setAngularDamping(1.8));
    body.setRotation(item.mesh.quaternion,true);
    world.createCollider(R.ColliderDesc.roundCuboid(.645,.132,.645,.18).setTranslation(0,-.078,0).setFriction(.8).setRestitution(.18).setDensity(1),body);
    item.body=body;
@@ -445,9 +459,7 @@ function updateTabletEnvironment(){
  tabletEnvironment?.dispose();tabletEnvironment=target;
 }
 function pose(target:SceneView){
- const aspect=innerWidth/innerHeight,scale=Math.max(1,(innerWidth<=700?1.15:1.5)/aspect);
- const home=new T.PerspectiveCamera(camera.fov,aspect,.1,100);
- home.position.set(0,18*scale,7*scale);home.lookAt(0,0,0);home.updateMatrixWorld();
+ const home=homeCamera(innerWidth,innerHeight,camera.fov);
  const mobile=innerWidth<=700;
  const frameWidth=mobile?innerWidth-12:Math.min(1060,innerWidth-100);
  const frameHeight=innerHeight-(mobile?12:80);
@@ -455,16 +467,20 @@ function pose(target:SceneView){
  tabletContact.width=width+.5;
  const layoutKey=`${innerWidth}:${innerHeight}`;
  if(tabletLayoutKey!==layoutKey){
-  const placement=tabletPlacement(home,width);
+  const placement=tabletPlacement(home,width,mobile&&innerHeight>innerWidth?-.5:-.86);
   tablet.position.copy(placement.position);tablet.quaternion.copy(placement.rotation);
   applePencil.object.position.set(width/2+.52,-.1,-2.05).applyQuaternion(placement.rotation).add(placement.position);
   applePencil.object.quaternion.copy(placement.rotation);
   applePencil.object.rotateY(-.055);
   // Anchor the desk prop in the lower-left hero, just above the tablet.
-  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(-.32,mobile?-.58:-.77),home);
+  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(portraitCubes?-.8:-.32,mobile&&innerHeight>innerWidth?-.57:mobile?-.58:-.77),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
+  if(portraitCubes){
+   noteRay.setFromCamera(new T.Vector2(-.84,.78),home);
+   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),upperLeftPlant.position);
+  }else upperLeftPlant.position.copy(upperLeftPlantHome);
   // Keep the lamp in the upper-right hero, above the LinkedIn drop zone.
-  noteRay.setFromCamera(new T.Vector2(.40,mobile?.43:.72),home);
+  noteRay.setFromCamera(new T.Vector2(portraitCubes?.72:.40,portraitCubes?.8:mobile?.43:.72),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-1.15),tableLamp.object.position);
   tableLamp.object.position.y=-.1;
   tabletReflectionProbe.copy(placement.reflectionPoint).applyQuaternion(tablet.quaternion).add(tablet.position);
@@ -559,6 +575,23 @@ function fitShadowCamera(){
  light.shadow.camera.updateProjectionMatrix();
 }
 function resize(){
+ const nextPortrait=innerWidth<=700&&innerWidth<innerHeight;
+ if(nextPortrait!==portraitCubes){
+  portraitCubes=nextPortrait;
+  for(const [i,item] of items.entries()){
+   const [x,,z]=cubePosition(i);
+   item.mesh.position.x=x;item.mesh.position.z=z;
+   if(portraitCubes)item.mesh.rotation.set(0,portraitCubeYaw(i),0);
+   if(physicsReady){
+    item.body.setTranslation(item.mesh.position,true);
+    if(portraitCubes){
+     item.body.setRotation(item.mesh.quaternion,true);
+     item.body.setLinvel({x:0,y:item.body.linvel().y,z:0},true);
+     item.body.setAngvel({x:0,y:0,z:0},true);
+    }
+   }
+  }
+ }
  applyQuality();renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
  applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
  fitShadowCamera();asciiFloor?.resize(camera);renderer.shadowMap.needsUpdate=true;wake();

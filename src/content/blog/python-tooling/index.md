@@ -5,7 +5,7 @@ date: '2026-01-11'
 tags:
   - tech
 image: ./w.jpg
-draft: true
+draft: false
 ---
 
 # how it started

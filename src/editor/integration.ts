@@ -3,7 +3,7 @@ import type { AstroIntegration } from 'astro';
 import { readdir, readFile, mkdir, writeFile, rename, lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 export default function editor(): AstroIntegration {
  let renderer: any;
  const root=resolve('src/content/blog');
@@ -16,7 +16,7 @@ export default function editor(): AstroIntegration {
  if(req.method==='GET'){const posts=await Promise.all((await readdir(root)).map(async slug=>{try{const raw=await readFile(resolve(root,slug,'index.md'),'utf8');const match=raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)!;return {slug,meta:yaml.load(match[1]),body:raw.slice(match[0].length),revision:revision(raw)};}catch{return null;}}));res.end(JSON.stringify(posts.filter(Boolean)));return;}
  if(req.method!=='POST'||req.headers.origin!==`http://${req.headers.host}`){res.statusCode=403;res.end('{}');return;}
  let body='';for await(const chunk of req){body+=chunk;if(body.length>16000000)throw Error('Upload too large');}
- const p=JSON.parse(body);if(req.url?.split('?')[0]==='/preview'){if(typeof p.body!=='string')throw Error('Markdown is required');const result=await renderer.render(p.body);res.end(JSON.stringify({html:result.code}));return;}if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.slug))throw Error('Invalid slug');
+ const p=JSON.parse(body);if(req.url?.split('?')[0]==='/preview'){if(typeof p.body!=='string')throw Error('Markdown is required');const result=await renderer.render(p.body,{frontmatter:p.meta ?? {title:"Untitled post"}});res.end(JSON.stringify({html:result.code}));return;}if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.slug))throw Error('Invalid slug');
  if(!p.meta.title?.trim()||!p.meta.description?.trim()||!Number.isFinite(Date.parse(p.meta.date)))throw Error('Title, description and date are required');
  const dir=resolve(root,p.slug);try{if((await lstat(dir)).isSymbolicLink())throw Error('Invalid directory');}catch(e:any){if(e.code!=='ENOENT')throw e;}
  const file=resolve(dir,'index.md');let old='';try{old=await readFile(file,'utf8');}catch(e:any){if(e.code!=='ENOENT')throw e;}

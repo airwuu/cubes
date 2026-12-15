@@ -51,8 +51,9 @@ export function createTabletReader(renderer:T.WebGLRenderer, container:HTMLEleme
   }
   function size(){
     if(!element)return;
-    const mobile=innerWidth<=700,inset=mobile?9:18;
-    const w=(mobile?innerWidth-12:Math.min(1060,innerWidth-100))-2*inset;
+    const width=canvas.clientWidth||innerWidth;
+    const mobile=width<=700,inset=mobile?9:18;
+    const w=(mobile?width-12:Math.min(1060,width-100))-2*inset;
     const h=innerHeight-(mobile?12:80)-2*inset;
     element.style.width=`${Math.max(1,w)}px`;element.style.height=`${Math.max(1,h)}px`;
   }

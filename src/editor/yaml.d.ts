@@ -1,1 +1,1 @@
-declare module 'js-yaml' { const yaml: {load(s:string): any; dump(v:any):string}; export default yaml; }
+declare module 'js-yaml' { export function load(s:string): any; export function dump(v:any):string; }

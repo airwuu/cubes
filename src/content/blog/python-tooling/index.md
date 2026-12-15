@@ -1,9 +1,11 @@
 ---
-title: 'I Tried Modern Python Tooling'
-description: 'Maybe it is time for me to switch off pip and venv'
-date: 2026-01-11
-tags: ['tech']
-image: './w.jpg'
+title: I Tried Modern Python Tooling
+description: Maybe it is time for me to switch off pip and venv
+date: '2026-01-11'
+tags:
+  - tech
+image: ./w.jpg
+draft: true
 ---
 
 # how it started

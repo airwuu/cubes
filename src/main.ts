@@ -24,6 +24,7 @@ import { createTableLamp } from './table-lamp';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 export type SceneView = 'home' | 'blog';
 export async function createScene(container: HTMLElement, initialView: SceneView) {
+const sceneWidth=()=>container.clientWidth || window.innerWidth;
 const lifetime = new AbortController();
 const listen = (target: EventTarget, event: string, callback: EventListener) => target.addEventListener(event, callback, {signal:lifetime.signal});
 let disposed=false, paused=false, physicsReady=false;
@@ -90,7 +91,7 @@ const rim=new T.DirectionalLight(0xdce5f2,.2);rim.position.set(4,5,-6);scene.add
 const warm=new T.PointLight(0xffe5c4,.25,18,2);warm.position.set(-5,3,2);scene.add(warm);
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),renderSettings.bloom.strength,renderSettings.bloom.radius,renderSettings.bloom.threshold);bloom.enabled=quality().bloom;composer.addPass(bloom);
+const bloom=new UnrealBloomPass(new T.Vector2(sceneWidth(),innerHeight),renderSettings.bloom.strength,renderSettings.bloom.radius,renderSettings.bloom.threshold);bloom.enabled=quality().bloom;composer.addPass(bloom);
 const smaa=new SMAAPass();smaa.enabled=quality().smaa;composer.addPass(smaa);
 const output=new OutputPass();composer.addPass(output);
 function applyQuality(){
@@ -98,7 +99,7 @@ function applyQuality(){
  renderer.setPixelRatio(Math.min(devicePixelRatio,settings.pixelRatio));
  composer.setPixelRatio(renderer.getPixelRatio());
  // Preserve lettering on narrow viewports; downsample only when enough pixels remain.
- renderer.transmissionResolutionScale=Math.max(settings.transmissionScale,Math.min(1,720/(innerWidth*renderer.getPixelRatio())));
+ renderer.transmissionResolutionScale=Math.max(settings.transmissionScale,Math.min(1,720/(sceneWidth()*renderer.getPixelRatio())));
  bloom.enabled=settings.bloom;smaa.enabled=settings.smaa;
  if(light.shadow.mapSize.x!==settings.shadowSize){
   light.shadow.mapSize.set(settings.shadowSize,settings.shadowSize);
@@ -288,7 +289,7 @@ function updateIconGlows(now:number){
 }
 const sharedGlass=new T.MeshPhysicalMaterial({color:0xffffff,metalness:0,roughness:.055,transmission:1,thickness:.38,ior:1.52,dispersion:0,clearcoat:0,specularIntensity:1,envMap:glassEnvironment,envMapIntensity:.8});
 const tableLamp=createTableLamp(sharedGlass);scene.add(tableLamp.object);contacts.add(tableLamp.object,2.1,2.1);
-let portraitCubes=innerWidth<=700&&innerWidth<innerHeight;
+let portraitCubes=sceneWidth()<=700&&sceneWidth()<innerHeight;
 function portraitCubeYaw(index:number){
  return T.MathUtils.degToRad(cubeDrops[index].rotationDegrees[1]*.12);
 }
@@ -459,21 +460,21 @@ function updateTabletEnvironment(){
  tabletEnvironment?.dispose();tabletEnvironment=target;
 }
 function pose(target:SceneView){
- const home=homeCamera(innerWidth,innerHeight,camera.fov);
- const mobile=innerWidth<=700;
- const frameWidth=mobile?innerWidth-12:Math.min(1060,innerWidth-100);
+ const home=homeCamera(sceneWidth(),innerHeight,camera.fov);
+ const mobile=sceneWidth()<=700;
+ const frameWidth=mobile?sceneWidth()-12:Math.min(1060,sceneWidth()-100);
  const frameHeight=innerHeight-(mobile?12:80);
  const width=7*frameWidth/frameHeight;
  tabletContact.width=width+.5;
- const layoutKey=`${innerWidth}:${innerHeight}`;
+ const layoutKey=`${sceneWidth()}:${innerHeight}`;
  if(tabletLayoutKey!==layoutKey){
-  const placement=tabletPlacement(home,width,mobile&&innerHeight>innerWidth?-.5:-.86);
+  const placement=tabletPlacement(home,width,mobile&&innerHeight>sceneWidth()?-.5:-.86);
   tablet.position.copy(placement.position);tablet.quaternion.copy(placement.rotation);
   applePencil.object.position.set(width/2+.52,-.1,-2.05).applyQuaternion(placement.rotation).add(placement.position);
   applePencil.object.quaternion.copy(placement.rotation);
   applePencil.object.rotateY(-.055);
   // Anchor the desk prop in the lower-left hero, just above the tablet.
-  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(portraitCubes?-.8:-.32,mobile&&innerHeight>innerWidth?-.57:mobile?-.58:-.77),home);
+  const noteRay=new T.Raycaster();noteRay.setFromCamera(new T.Vector2(portraitCubes?-.8:-.32,mobile&&innerHeight>sceneWidth()?-.57:mobile?-.58:-.77),home);
   noteRay.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),.1),stickyNote.object.position);
   if(portraitCubes){
    noteRay.setFromCamera(new T.Vector2(-.84,.78),home);
@@ -575,7 +576,7 @@ function fitShadowCamera(){
  light.shadow.camera.updateProjectionMatrix();
 }
 function resize(){
- const nextPortrait=innerWidth<=700&&innerWidth<innerHeight;
+ const nextPortrait=sceneWidth()<=700&&sceneWidth()<innerHeight;
  if(nextPortrait!==portraitCubes){
   portraitCubes=nextPortrait;
   for(const [i,item] of items.entries()){
@@ -592,7 +593,7 @@ function resize(){
    }
   }
  }
- applyQuality();renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;composer.setSize(innerWidth,innerHeight);camera.updateProjectionMatrix();
+ applyQuality();renderer.setSize(sceneWidth(),innerHeight);camera.aspect=sceneWidth()/innerHeight;composer.setSize(sceneWidth(),innerHeight);camera.updateProjectionMatrix();
  applyProgress(progress);updateTabletEnvironment();tabletReader.resize();
  fitShadowCamera();asciiFloor?.resize(camera);renderer.shadowMap.needsUpdate=true;wake();
 }
@@ -626,6 +627,7 @@ function warmHome(){
  return homeWarmPromise;
 }
 listen(window,'resize',resize);
+const sceneResize=new ResizeObserver(()=>resize());sceneResize.observe(container);lifetime.signal.addEventListener('abort',()=>sceneResize.disconnect(),{once:true});
 // Emit at actual floor contacts; settled cubes stop feeding the wave field.
 // Sample pre-solver point velocity, including angular motion, so a tipping
 // edge can strike while the opposite edge remains in contact.

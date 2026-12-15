@@ -1,4 +1,5 @@
 import type { AstroIntegration } from 'astro';
+import { canSavePost, samePost } from './save-conflict.mjs';
 // Resolve filesystem imports while Astro loads its config; its Vite runner closes afterward.
 import { readdir, readFile, mkdir, writeFile, rename, lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -20,7 +21,14 @@ export default function editor(): AstroIntegration {
  if(!p.meta.title?.trim()||!p.meta.description?.trim()||!Number.isFinite(Date.parse(p.meta.date)))throw Error('Title, description and date are required');
  const dir=resolve(root,p.slug);try{if((await lstat(dir)).isSymbolicLink())throw Error('Invalid directory');}catch(e:any){if(e.code!=='ENOENT')throw e;}
  const file=resolve(dir,'index.md');let old='';try{old=await readFile(file,'utf8');}catch(e:any){if(e.code!=='ENOENT')throw e;}
- if(old&&revision(old)!==p.revision)throw Error('Post exists or changed externally. Reload before saving.');
+ const match=old.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+ const disk=match?{meta:yaml.load(match[1]),body:old.slice(match[0].length)}:null;
+ if(!canSavePost({exists:!!old,revisionMatches:revision(old)===p.revision,disk,base:p.base,incoming:p})){
+ res.statusCode=409;res.end(JSON.stringify({error:p.revision?'This post changed on disk. Your edits are still here; compare the disk version before saving.':'A post already uses this slug. Choose a different slug to save this draft.'}));return;
+ }
+ // A previous save may have completed before the page received its response.
+ if(old&&samePost(disk,p)){res.end(JSON.stringify({revision:revision(old)}));return;}
+
  await mkdir(dir,{recursive:true});
  for(const upload of p.uploads||[]){if(!/^[a-zA-Z0-9-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(upload.name))throw Error('Invalid image');await writeFile(resolve(dir,upload.name),Buffer.from(upload.data,'base64'),{flag:'wx'});}
  const raw=`---\n${yaml.dump(p.meta)}---\n${p.body}`;const tmp=file+'.tmp';await writeFile(tmp,raw);await rename(tmp,file);res.end(JSON.stringify({revision:revision(raw)}));

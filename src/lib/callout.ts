@@ -42,7 +42,7 @@ export const calloutDirective = defineMdastPlugin({
     const iconName = VARIANTS[node.name]
     if (!iconName) return
 
-    const first = node.children[0]
+    const first = node.children?.[0]
     const isLabel =
       first?.type === "paragraph" &&
       (first.data as { directiveLabel?: boolean })?.directiveLabel === true

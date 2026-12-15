@@ -6,3 +6,7 @@ tags: []
 draft: true
 ---
 testing draft aaa bbb
+
+:::note
+this is really interesting
+:::

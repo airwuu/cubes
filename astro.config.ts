@@ -1,3 +1,4 @@
+import { mermaidBlocks } from './src/lib/mermaid';
 import editor from './src/editor/integration';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
@@ -20,7 +21,7 @@ export default defineConfig({
     syntaxHighlight: false,
     processor: satteri({
       features: { directive: true, math: true },
-      mdastPlugins: [calloutDirective, inlineExpressiveCode, temmlMath],
+      mdastPlugins: [mermaidBlocks, calloutDirective, inlineExpressiveCode, temmlMath],
       hastPlugins: [externalLinks, blockExpressiveCode, headingAnchors],
     }),
   },

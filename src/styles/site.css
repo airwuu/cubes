@@ -209,3 +209,8 @@ html[data-theme=light] .tablet-exit{background:rgba(255,255,255,.8);border-color
 /* One article column for both published posts and the live editor preview. */
 .journal-article{width:100%;min-width:0}
 .journal-article > prose-content{width:100%;max-width:none}
+
+.mermaid-diagram{margin:1.5em 0;padding:1rem;border:1px solid var(--border);border-radius:12px;overflow-x:auto;background:var(--background)}
+.mermaid-output svg{display:block;max-width:100%;height:auto;margin:auto}
+.mermaid-source[hidden]{display:none}
+.mermaid-error{white-space:pre-wrap;color:var(--foreground);font-size:.85em}

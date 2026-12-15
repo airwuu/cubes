@@ -35,6 +35,7 @@ import '../styles/site.css';
 @media(max-width:999px){body:has(#writing-panel) .reader-inner{padding-bottom:48dvh}}
 </style>
 <script>
+import {renderDiagrams} from '../lib/mermaid-client';
 import {createIcons, ArrowLeft, Columns2, Eye, SunMoon, Save} from 'lucide';
 import {formatDate, readingTime} from '../lib/post-format';
 import {prepareCover} from './cover';
@@ -47,7 +48,8 @@ function init(){
  const field=(n:string)=>form.elements.namedItem(n) as HTMLInputElement;
  const picker=document.querySelector<HTMLSelectElement>('#posts')!;
  let posts:any[]=[],current:any={},uploads:any[]=[];
- form.addEventListener('editor:restore',(event)=>{const saved=(event as CustomEvent).detail;current=saved.current||{};uploads=saved.uploads||[];field('slug').readOnly=!!current.slug;picker.value=current.slug||'';void preview();});
+ const syncDocument=()=>{const slug=current.slug||'';if(slug&&![...picker.options].some(option=>option.value===slug))picker.add(new Option(current.meta?.title||field('title').value||slug,slug));picker.value=slug;picker.dataset.documentSlug=slug;field('slug').readOnly=!!slug;if(slug)field('slug').value=slug;};
+ form.addEventListener('editor:restore',(event)=>{const saved=(event as CustomEvent).detail;current=saved.current||{};uploads=saved.uploads||[];syncDocument();void preview();});
  form.addEventListener('editor:snapshot',(event)=>{Object.assign((event as CustomEvent).detail,{current,uploads});});
  let timer:ReturnType<typeof setTimeout>, sequence=0;
  const imageURL=(src:string)=>{const upload=uploads.find(u=>'./'+u.name===src);if(upload)return upload.url;if(src.startsWith('./')&&field('slug').value)return '/src/content/blog/'+encodeURIComponent(field('slug').value)+'/'+src.slice(2);return src;};
@@ -64,7 +66,7 @@ function init(){
  doc.querySelectorAll('script,iframe,object,embed,link,meta,base,form').forEach(el=>el.remove());
  doc.querySelectorAll('*').forEach(el=>{for(const attr of [...el.attributes]){if(attr.name.startsWith('on')||attr.name==='srcdoc'||(['href','src','action','xlink:href'].includes(attr.name)&&/^\s*(javascript|vbscript):/i.test(attr.value)))el.removeAttribute(attr.name);}});
  doc.querySelectorAll('img').forEach(img=>{const marker=img.getAttribute('__astro_image_');if(marker){const props=JSON.parse(marker);img.src=imageURL(props.src);img.alt=props.alt||'';img.removeAttribute('__astro_image_');}else if(img.getAttribute('src'))img.src=imageURL(img.getAttribute('src')!);});
- document.querySelector('#preview-body')!.replaceChildren(...doc.body.childNodes);state.textContent='';
+ document.querySelector('#preview-body')!.replaceChildren(...doc.body.childNodes);state.textContent='';renderDiagrams();
  }catch(error){if(request===sequence)state.textContent='Preview unavailable: '+String(error);}
  }
  form.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(preview,300);});
@@ -72,9 +74,9 @@ function init(){
  form.addEventListener('invalid',()=>{form.querySelector('details')!.open=true;},true);
  document.addEventListener('astro:before-swap',()=>{clearTimeout(timer);sequence++;},{once:true});
 
- const load=async()=>{posts=await (await fetch('/__editor/api')).json();picker.replaceChildren(new Option('New post',''),...posts.map(p=>new Option(p.meta.title+(p.meta.draft?' (draft)':''),p.slug)));};void load();
+ const load=async()=>{posts=await (await fetch('/__editor/api')).json();picker.replaceChildren(new Option('New post',''),...posts.map(p=>new Option(p.meta.title+(p.meta.draft?' (draft)':''),p.slug)));syncDocument();};void load();
  field('date').value=new Date().toISOString().slice(0,10);
- picker.onchange=()=>{current=posts.find(p=>p.slug===picker.value)||{};form.reset();uploads=[];field('slug').value=current.slug||'';field('slug').readOnly=!!current.slug;for(const name of ['title','description','image'])field(name).value=current.meta?.[name]||'';field('date').value=current.meta?.date?new Date(current.meta.date).toISOString().slice(0,10):new Date().toISOString().slice(0,10);field('tags').value=(current.meta?.tags||[]).join(', ');field('draft').checked=current.meta?.draft??true;field('body').value=current.body||'';form.dispatchEvent(new Event('editor:sync'));void preview();};
+ picker.onchange=()=>{current=posts.find(p=>p.slug===picker.value)||{};picker.dataset.documentSlug=current.slug||'';form.reset();uploads=[];field('slug').value=current.slug||'';field('slug').readOnly=!!current.slug;for(const name of ['title','description','image'])field(name).value=current.meta?.[name]||'';field('date').value=current.meta?.date?new Date(current.meta.date).toISOString().slice(0,10):new Date().toISOString().slice(0,10);field('tags').value=(current.meta?.tags||[]).join(', ');field('draft').checked=current.meta?.draft??true;field('body').value=current.body||'';form.dispatchEvent(new Event('editor:sync'));void preview();};
  field('title').oninput=()=>{if(!current.slug)field('slug').value=field('title').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');};
  const uploadImage=(e:Event)=>{const input=e.target as HTMLInputElement;const isCover=input.id==='cover-upload';const file=input.files?.[0];if(!file)return;if(file.size>10*1024*1024){notify('Maximum image size is 10 MB', 'error');return;}const extension=file.name.split('.').pop()?.toLowerCase();if(!extension||!['png','jpg','jpeg','webp','gif','avif'].includes(extension)){notify('Choose a PNG, JPEG, WebP, GIF, or AVIF image', 'error');input.value='';return;}const name=crypto.randomUUID()+'.'+extension;const reader=new FileReader();reader.onload=async()=>{input.value='';if(isCover){try{const url=await prepareCover(String(reader.result));const coverName=crypto.randomUUID()+'.png';uploads.push({name:coverName,data:url.split(',')[1],url});field('image').value='./'+coverName;field('image').dispatchEvent(new Event('input',{bubbles:true}));notify('Cover photo added. Save to keep it.', 'success');void preview();}catch{notify('Could not prepare the cover photo. Try another image.','error');}return;}uploads.push({name,data:String(reader.result).split(',')[1],url:String(reader.result)});const row=document.createElement('div');row.className='editor-image-row';const thumb=document.createElement('img');thumb.src=String(reader.result);thumb.alt=file.name;const alt=document.createElement('input');alt.placeholder='Image description';alt.setAttribute('aria-label','Image alt text');let oldAlt='Image';alt.onchange=()=>{field('body').value=field('body').value.replace('!['+oldAlt+'](./'+name+')','!['+alt.value.replace(/[\[\]]/g,'')+'](./'+name+')');oldAlt=alt.value;form.dispatchEvent(new Event('editor:sync'));void preview();};const coverButton=document.createElement('button');coverButton.type='button';coverButton.textContent='Use as cover';coverButton.onclick=async()=>{coverButton.disabled=true;try{const url=await prepareCover(String(reader.result));const coverName=crypto.randomUUID()+'.png';uploads.push({name:coverName,data:url.split(',')[1],url});field('image').value='./'+coverName;field('image').dispatchEvent(new Event('input',{bubbles:true}));notify('Cover photo added. Save to keep it.');}catch{notify('Could not prepare the cover photo.','error');}finally{coverButton.disabled=false;}};row.append(thumb,alt,coverButton);document.querySelector('#editor-images')!.append(row);form.dispatchEvent(new CustomEvent('editor:insert',{detail:`\n![Image](./${name})\n`}));void preview();};reader.onerror=()=>{notify('Could not read the image. Please try again.', 'error');input.value='';};reader.readAsDataURL(file);};
  document.querySelector<HTMLInputElement>('#upload')!.onchange=uploadImage;

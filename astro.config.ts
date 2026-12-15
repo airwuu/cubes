@@ -1,3 +1,4 @@
+import editor from './src/editor/integration';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { satteri } from '@astrojs/markdown-satteri';
@@ -14,7 +15,7 @@ export default defineConfig({
   prefetch: { prefetchAll: false },
   compressHTML: true,
   image: { service: passthroughImageService() },
-  integrations: [sitemap()],
+  integrations: [sitemap(), editor()],
   markdown: {
     syntaxHighlight: false,
     processor: satteri({

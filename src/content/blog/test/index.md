@@ -1,14 +1,12 @@
 ---
-title: 'Why do I want to blog?'
-description: 'whats the point of all this work? is it even worth it?'
-date: 2024-07-25
-tags: ['thoughts']
-image: './w.png'
+title: The Purpose of Blogging
+description: why i want to blog (updated 2026)
+date: '2026-12-14'
+tags:
+  - thoughts
+image: ./w.png
+draft: false
 ---
-## My Opinions Are Not Valuable
-If you want opinions and advice from some ill informed amateur, you're in the right spot! If you want some actual advice, uhhh maybe you can find something of value here.
+I've never really gotten into social media (I'm thinking something like Instagram or Twitter). One night, I was sitting on the couch next to my girlfriend, and she was scrolling through all of her old posts. As she went through her post history, she told me many different stories of all the things she tried or experienced. We laughed about it and I realized that I wanted to do something similar too. 
 
-The reason why this blog exists is because my thoughts are so malformed and scattered. This is a space for me to formulate my thoughts so that I can pleasantly package them and share them when the time comes. In fact, you may find that this blog is overly verbose and confusing! My bad, but maybe in time and with enough practice, my newer posts will be much more succinct and concise. 
-
-
-Anyways, it's cool that you're here! Welcome! 
+The purpose of this blog is to document all the rabbit holes I have and will experience. By preserving these, I will be able to look back at my accumulated experiences. 

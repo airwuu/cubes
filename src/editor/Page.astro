@@ -1,0 +1,72 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Write" noindex>
+<article class="journal-article">
+<header class="article-header"><p class="eyebrow">LIVE PREVIEW</p><h1 id="preview-title">Untitled post</h1><p id="preview-description" class="article-deck"></p><div id="preview-meta" class="article-meta"></div></header>
+<div id="preview-cover"></div>
+<prose-content id="preview-body"><p>Start writing in the editor to preview your post here.</p></prose-content>
+<p id="preview-status" role="status"></p>
+</article>
+<aside slot="editor" id="writing-panel" aria-label="Post editor">
+<div class="editor-heading"><strong>Write</strong><select id="posts" aria-label="Choose post"><option value="">New post</option></select></div>
+<form id="editor">
+<label class="sr-only" for="write-title">Title</label><input id="write-title" name="title" required placeholder="Post title" />
+<label class="sr-only" for="write-description">Description</label><input id="write-description" name="description" required placeholder="Short description" />
+<details><summary>Post settings</summary><div class="settings-grid">
+<label>Slug<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label>
+<label>Date<input name="date" type="date" required /></label>
+<label>Tags<input name="tags" placeholder="Comma-separated" /></label>
+<label>Cover image<input name="image" placeholder="./cover.jpg" /></label>
+</div></details>
+<label class="sr-only" for="write-body">Markdown</label><textarea id="write-body" name="body" placeholder="Write Markdown…" spellcheck="true"></textarea>
+<div class="editor-actions"><label class="upload-button">Add image<input id="upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" /></label><label class="draft-label"><input name="draft" type="checkbox" checked /> Draft</label><button type="submit">Save</button></div>
+<p id="status" role="status">Changes preview automatically</p>
+</form></aside>
+</Layout>
+<style>
+#writing-panel{position:fixed;right:18px;top:24px;bottom:24px;width:min(390px,38vw);z-index:80;padding:18px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);backdrop-filter:blur(24px);box-shadow:0 16px 60px #0004;color:var(--foreground);font:13px var(--font-sans);display:flex;flex-direction:column;gap:12px;overflow:auto}
+.editor-heading,.editor-actions{display:flex;align-items:center;gap:10px}.editor-heading strong{font-size:16px}.editor-heading select{flex:1;min-width:0}#editor{display:flex;flex-direction:column;gap:10px;flex:1;min-height:320px}input:not([type=checkbox]),textarea,select{width:100%;padding:9px 10px;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:8px;font:inherit;box-sizing:border-box}#write-title{font-size:17px;font-weight:550}#write-body{flex:1;min-height:180px;resize:none;font:13px/1.7 var(--font-mono);tab-size:2}summary{cursor:pointer;color:var(--muted-foreground);padding:4px 0}.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:8px}.settings-grid label{font-size:11px;color:var(--muted-foreground)}.settings-grid input{margin-top:4px}button,.upload-button{padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--muted);color:var(--foreground);cursor:pointer;font:inherit}.upload-button{position:relative;overflow:hidden}.upload-button input{position:absolute;inset:0;opacity:0;cursor:pointer}.draft-label{margin-left:auto;display:flex;align-items:center;gap:4px}#status{font-size:12px;color:var(--muted-foreground);margin:0;min-height:16px}#preview-status{color:var(--muted-foreground);font-size:13px}
+@media(max-width:800px){#writing-panel{top:auto;left:10px;right:10px;bottom:10px;width:auto;height:42dvh;padding:12px;gap:8px}#editor{min-height:230px}.editor-heading{display:none}}
+</style>
+<style is:global>
+@media(min-width:801px){body:has(#writing-panel) #scene,body:has(#writing-panel)>.reader-page{width:calc(100% - min(390px,38vw) - 44px)}}
+@media(max-width:800px){body:has(#writing-panel) .reader-inner{padding-bottom:48dvh}}
+</style>
+<script>
+function init(){
+ const form=document.querySelector<HTMLFormElement>('#editor');if(!form)return;
+ const field=(n:string)=>form.elements.namedItem(n) as HTMLInputElement;
+ const status=document.querySelector('#status')!;const picker=document.querySelector<HTMLSelectElement>('#posts')!;
+ let posts:any[]=[],current:any={},uploads:any[]=[];
+ let timer:ReturnType<typeof setTimeout>, sequence=0;
+ const imageURL=(src:string)=>{const upload=uploads.find(u=>'./'+u.name===src);if(upload)return upload.url;if(src.startsWith('./')&&field('slug').value)return '/src/content/blog/'+encodeURIComponent(field('slug').value)+'/'+src.slice(2);return src;};
+ async function preview(){
+ const request=++sequence;
+ document.querySelector('#preview-title')!.textContent=field('title').value||'Untitled post';
+ document.querySelector('#preview-description')!.textContent=field('description').value;
+ document.querySelector('#preview-meta')!.textContent=[field('date').value,field('tags').value].filter(Boolean).join(' · ');
+ const cover=document.querySelector('#preview-cover')!;cover.replaceChildren();if(field('image').value){const image=document.createElement('img');image.className='article-image';image.alt=field('title').value;image.src=imageURL(field('image').value);cover.append(image);}
+ const state=document.querySelector('#preview-status')!;
+ try{const response=await fetch('/__editor/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body:field('body').value})});const result=await response.json();if(request!==sequence||!form?.isConnected)return;if(!response.ok)throw Error(result.error);
+ const doc=new DOMParser().parseFromString(result.html,'text/html');
+ doc.querySelectorAll('script,iframe,object,embed,link,meta,base,form').forEach(el=>el.remove());
+ doc.querySelectorAll('*').forEach(el=>{for(const attr of [...el.attributes]){if(attr.name.startsWith('on')||attr.name==='srcdoc'||(['href','src','action','xlink:href'].includes(attr.name)&&/^\s*(javascript|vbscript):/i.test(attr.value)))el.removeAttribute(attr.name);}});
+ doc.querySelectorAll('img').forEach(img=>{const marker=img.getAttribute('__astro_image_');if(marker){const props=JSON.parse(marker);img.src=imageURL(props.src);img.alt=props.alt||'';img.removeAttribute('__astro_image_');}else if(img.getAttribute('src'))img.src=imageURL(img.getAttribute('src')!);});
+ document.querySelector('#preview-body')!.replaceChildren(...doc.body.childNodes);state.textContent='';
+ }catch(error){if(request===sequence)state.textContent='Preview unavailable: '+String(error);}
+ }
+ form.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(preview,300);});
+ form.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();form.requestSubmit();}});
+ form.addEventListener('invalid',()=>{form.querySelector('details')!.open=true;},true);
+ document.addEventListener('astro:before-swap',()=>{clearTimeout(timer);sequence++;},{once:true});
+
+ const load=async()=>{posts=await (await fetch('/__editor/api')).json();picker.replaceChildren(new Option('New post',''),...posts.map(p=>new Option(p.meta.title+(p.meta.draft?' (draft)':''),p.slug)));};void load();
+ field('date').value=new Date().toISOString().slice(0,10);
+ picker.onchange=()=>{current=posts.find(p=>p.slug===picker.value)||{};form.reset();uploads=[];field('slug').value=current.slug||'';field('slug').readOnly=!!current.slug;for(const name of ['title','description','image'])field(name).value=current.meta?.[name]||'';field('date').value=current.meta?.date?new Date(current.meta.date).toISOString().slice(0,10):new Date().toISOString().slice(0,10);field('tags').value=(current.meta?.tags||[]).join(', ');field('draft').checked=current.meta?.draft??true;field('body').value=current.body||'';void preview();};
+ field('title').oninput=()=>{if(!current.slug)field('slug').value=field('title').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');};
+ document.querySelector<HTMLInputElement>('#upload')!.onchange=async e=>{const file=(e.target as HTMLInputElement).files?.[0];if(!file)return;if(file.size>10*1024*1024){status.textContent='Maximum image size is 10 MB';return;}const name=crypto.randomUUID()+'.'+file.name.split('.').pop();const reader=new FileReader();reader.onload=()=>{uploads.push({name,data:String(reader.result).split(',')[1],url:String(reader.result)});field('body').value+=`\n![Image](./${name})\n`;void preview();};reader.readAsDataURL(file);};
+ form.onsubmit=async e=>{e.preventDefault();status.textContent='Saving…';try{const meta={...current.meta,title:field('title').value,description:field('description').value,date:field('date').value,tags:field('tags').value.split(',').map(s=>s.trim()).filter(Boolean),draft:field('draft').checked};if(field('image').value)meta.image=field('image').value;else delete meta.image;const response=await fetch('/__editor/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:field('slug').value,meta,body:field('body').value,revision:current.revision,uploads})});const result=await response.json();if(!response.ok)throw Error(result.error);current={...current,slug:field('slug').value,meta,revision:result.revision};uploads=[];field('slug').readOnly=true;status.textContent='Saved to repository';void load().then(()=>{picker.value=current.slug;});void preview();}catch(error){status.textContent=String(error);}};
+}
+document.addEventListener('astro:page-load',init);
+</script>
